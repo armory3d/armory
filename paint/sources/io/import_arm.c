@@ -1108,6 +1108,10 @@ void import_arm_run_mesh_append(char *path) {
 	void      *blob    = NULL;
 	project_t *project = import_arm_decode_project(b, &blob);
 	import_arm_close_blob(path, b, mapped);
+	if (project == NULL) { // Unknown version
+		console_error(string("Unsupported project version in %s.", path));
+		return;
+	}
 	if (import_arm_run_mesh_append_from_project(project, path, NULL, NULL)) {
 		import_arm_track_extra_blob(blob);
 		if (project != NULL && (void *)project != blob) {
@@ -1224,6 +1228,11 @@ void import_arm_run_project(char *path) {
 	}
 	else if (import_arm_is_old(b)) {
 		project = import_arm_from_old(b);
+		if (project == NULL) { // Unknown version
+			console_error(string("Unsupported project version in %s.", path));
+			data_delete_blob(path);
+			return;
+		}
 	}
 	else {
 		project      = armpack_decode(b);
@@ -1782,6 +1791,10 @@ void import_arm_run_material(char *path) {
 	}
 	import_arm_close_blob(path, b, mapped);
 
+	if (project == NULL) { // Unknown version
+		console_error(string("Unsupported project version in %s.", path));
+		return;
+	}
 	if (project->version == NULL) {
 		armpack_free(blob);
 		return;
