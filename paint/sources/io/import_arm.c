@@ -158,7 +158,7 @@ project_t *import_arm_decode_project(buffer_t *b, void **out_blob) {
 	if (out_blob != NULL) {
 		*out_blob = NULL;
 	}
-	if (b->length <= ARM_VERSION_OFFSET) { // Too short to be an arm file
+	if (b == NULL || b->length <= ARM_VERSION_OFFSET) { // Missing or too short to be an arm file
 		return NULL;
 	}
 	if (!import_arm_has_version(b)) { // Mesh only
@@ -1109,6 +1109,7 @@ void import_arm_run_mesh_append(char *path) {
 	bool      mapped;
 	buffer_t *b = import_arm_open_blob(path, &mapped);
 	if (b == NULL) {
+		console_error(string("Could not open file %s.", path));
 		return;
 	}
 	void      *blob    = NULL;
@@ -1220,11 +1221,13 @@ void import_arm_run_project(char *path) {
 	buffer_t *b = import_arm_open_blob(path, &mapped);
 	if (b == NULL) {
 		console_error(string("Could not open file %s.", path));
+		ui_header_draw_progress(1.0);
 		return;
 	}
 	if (b->length <= ARM_VERSION_OFFSET) { // Too short to be an arm file
 		console_error(string("Unsupported project version in %s.", path));
-		data_delete_blob(path);
+		import_arm_close_blob(path, b, mapped);
+		ui_header_draw_progress(1.0);
 		return;
 	}
 	project_t *project;
@@ -1241,7 +1244,8 @@ void import_arm_run_project(char *path) {
 		project = import_arm_from_old(b);
 		if (project == NULL) { // Unknown version
 			console_error(string("Unsupported project version in %s.", path));
-			data_delete_blob(path);
+			import_arm_close_blob(path, b, mapped);
+			ui_header_draw_progress(1.0);
 			return;
 		}
 	}
@@ -1789,6 +1793,7 @@ void import_arm_run_material(char *path) {
 	bool      mapped;
 	buffer_t *b = import_arm_open_blob(path, &mapped);
 	if (b == NULL) {
+		console_error(string("Could not open file %s.", path));
 		return;
 	}
 	project_t *project;
@@ -1818,6 +1823,7 @@ void import_arm_run_brush(char *path) {
 	bool      mapped;
 	buffer_t *b = import_arm_open_blob(path, &mapped);
 	if (b == NULL) {
+		console_error(string("Could not open file %s.", path));
 		return;
 	}
 	project_t *project = armpack_decode(b);
@@ -1872,6 +1878,7 @@ void import_arm_run_swatches(char *path, bool replace_existing) {
 	bool      mapped;
 	buffer_t *b = import_arm_open_blob(path, &mapped);
 	if (b == NULL) {
+		console_error(string("Could not open file %s.", path));
 		return;
 	}
 	project_t *project = armpack_decode(b);
