@@ -3093,6 +3093,12 @@ void ops_mesh_duplicate() {
 		}
 	}
 
+	for (i32 i = 0; i < selected->length; ++i) {
+		if (dup_of[i] != NULL) {
+			meta_object_set(dup_of[i], meta_copy_or_null(meta_object(selected->buffer[i])));
+		}
+	}
+
 	// Keep parent-child links among the duplicated objects
 	bool reparented = false;
 	for (i32 i = 0; i < selected->length; ++i) {
