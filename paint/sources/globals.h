@@ -11,7 +11,7 @@ char *manifest_version = "0.2alpha";
 #else
 char *manifest_version = "1.2alpha";
 #endif
-char *manifest_version_project = "24";
+char *manifest_version_project = "25";
 char *manifest_version_config  = "6";
 char *manifest_url             = "https://armorpaint.org";
 char *manifest_url_android     = "https://play.google.com/store/apps/details?id=org.armorpaint";
