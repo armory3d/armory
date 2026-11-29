@@ -584,6 +584,39 @@ void ui_nodes_popup_render(ui_node_canvas_t *canvas);
 
 void ui_remove_node(ui_node_t *n, ui_node_canvas_t *canvas);
 
+#define UI_FRAME_MAX_MEMBERS   1024
+#define UI_FRAME_PALETTE_COUNT 7
+#define UI_FRAME_HEADER        34.0f
+#define UI_FRAME_LABEL_PAD     10.0f
+
+typedef enum {
+	UI_FRAME_HIT_NONE,
+	UI_FRAME_HIT_HEADER,
+	UI_FRAME_HIT_EDGE
+} ui_frame_hit_t;
+
+typedef float (*ui_frame_node_h_t)(ui_node_canvas_t *, ui_node_t *);
+
+extern const uint32_t ui_frame_palette[UI_FRAME_PALETTE_COUNT];
+bool                  ui_node_is_frame(ui_node_t *n);
+ui_node_t            *ui_frame_new(int id, float x, float y);
+float                 ui_frame_get_height(ui_node_t *f);
+void                  ui_frame_remap_members(ui_node_t *f, const int *old_ids, const int *new_ids, int count);
+ui_node_t            *ui_frame_of(ui_node_canvas_t *c, int id);
+void                  ui_frame_leave(ui_node_canvas_t *c, int id);
+void                  ui_frame_join(ui_node_canvas_t *c, ui_node_t *frame, const int *ids, int count);
+int                   ui_frame_free_nodes(ui_node_canvas_t *c, const int *ids, int count, int *out);
+int                   ui_frame_drag_set(ui_node_canvas_t *c, const int *selected, int count, int *out, int max);
+ui_node_t            *ui_frame_drop_target(ui_node_canvas_t *c, float x, float y, const int *drag_ids, int count);
+void                  ui_frame_fit(ui_node_canvas_t *c, ui_frame_node_h_t node_h, ui_frame_node_h_t node_top);
+ui_frame_hit_t        ui_frame_hit(float x, float y, float w, float h, float px, float py, float header_h, float edge);
+float                 ui_frame_label_size(float base, float zoom, float frame_w, float frame_h, float text_w);
+void                  ui_frame_label_plate(float scale, float size, int *px, float *text_y, float *plate_y, float *plate_h);
+float                 ui_frame_header_band(float scale, float size);
+ui_node_t            *ui_frame_add(ui_nodes_t *nodes, ui_node_canvas_t *canvas, float x, float y);
+void                  ui_frame_pick_up(ui_nodes_t *nodes, ui_node_canvas_t *canvas, int id, float x, float y);
+ui_node_t            *ui_node_pick(ui_node_canvas_t *canvas);
+
 float                  UI_NODES_SCALE();
 float                  UI_NODES_PAN_X();
 float                  UI_NODES_PAN_Y();
