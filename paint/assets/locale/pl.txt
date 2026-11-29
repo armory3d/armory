@@ -15,6 +15,7 @@ O...
 Bezwględna
 Dodaj
 Dodaj animację
+
 Dodaj próbkę
 Dodaj nową próbkę
 Dodaj wybrany kolor do próbek
@@ -592,6 +593,7 @@ Zaimportuj model ponownie
 Zaimportuj tekstury ponownie
 Przesunięcie względne
 Usuń
+
 Zmień nazwę warstwy
 Renderer
 Przeorientowany

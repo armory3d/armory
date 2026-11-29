@@ -15,6 +15,7 @@ Sobre...
 Absoluto
 Adicionar
 Adicionar Animação
+
 Adicionar Amostra
 Adicionar nova amostra
 Adicionar cor selecionada às amostras
@@ -592,6 +593,7 @@ Reimportar Malha
 Reimportar Texturas
 Deslocamento Relativo
 Remover
+
 Renomear Camada
 Renderizador
 Reorientado

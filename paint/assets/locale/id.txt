@@ -15,6 +15,7 @@ Tentang...
 Mutlak
 Tambah
 Tambah Animasi
+
 Tambah Contoh Warna
 Tambah contoh warna baru
 Tambah warna yang dipilih ke contoh warna
@@ -592,6 +593,7 @@ Impor Ulang Mesh
 Impor Ulang Tekstur
 Offset Relatif
 Hapus
+
 Ganti Nama Lapisan
 Renderer
 Diorientasi Ulang
