@@ -1223,13 +1223,10 @@ static void ui_frame_to_canvas(float wx, float wy, float *x, float *y) {
 }
 
 ui_node_t *ui_node_pick(ui_node_canvas_t *canvas) {
-	ui_t *current = ui_get_current();
-	for (int i = 0; i < canvas->nodes->length; ++i) {
-		ui_node_t *node = canvas->nodes->buffer[i];
-		if (!ui_node_is_frame(node) &&
-		    ui_input_in_rect(current->_window_x + UI_NODE_X(node), current->_window_y + UI_NODE_Y(node), UI_NODE_W(node), UI_NODE_H(canvas, node))) {
-			return node;
-		}
+	ui_t      *current = ui_get_current();
+	ui_node_t *hit     = ui_node_at_input(canvas);
+	if (hit != NULL) {
+		return hit;
 	}
 	if (!current->enabled || !current->input_enabled) {
 		return NULL;

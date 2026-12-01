@@ -66,7 +66,7 @@ ui_node_t *ui_node_at_input(ui_node_canvas_t *canvas) {
 	ui_t *current = ui_get_current();
 	for (int i = 0; i < canvas->nodes->length; ++i) {
 		ui_node_t *node = canvas->nodes->buffer[i];
-		if (!(node->flags & UI_NODE_FLAG_DOT) &&
+		if (!(node->flags & UI_NODE_FLAG_DOT) && !ui_node_is_frame(node) &&
 		    ui_input_in_rect(current->_window_x + UI_NODE_X(node), current->_window_y + UI_NODE_Y(node), UI_NODE_W(node), UI_NODE_H(canvas, node))) {
 			return node;
 		}
@@ -115,7 +115,7 @@ void ui_node_draw_order(ui_node_t **nodes, int length, int *order) {
 static bool ui_regular_node_in_rect(ui_node_canvas_t *canvas, float x, float y, float w, float h) {
 	for (int i = 0; i < canvas->nodes->length; ++i) {
 		ui_node_t *n = canvas->nodes->buffer[i];
-		if (n->flags & UI_NODE_FLAG_DOT) {
+		if ((n->flags & UI_NODE_FLAG_DOT) || ui_node_is_frame(n)) {
 			continue;
 		}
 		if (UI_NODE_X(n) < x + w && UI_NODE_X(n) + UI_NODE_W(n) > x && UI_NODE_Y(n) < y + h && UI_NODE_Y(n) + UI_NODE_H(canvas, n) > y) {
