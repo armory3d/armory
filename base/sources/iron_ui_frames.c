@@ -352,7 +352,10 @@ ui_node_t *ui_frame_drop_target(ui_node_canvas_t *c, float x, float y, const int
 	return NULL;
 }
 
-static float ui_frame_node_w(ui_node_t *n) {
+static float ui_frame_member_w(ui_node_canvas_t *c, ui_node_t *n, ui_frame_node_metric_t node_w) {
+	if (node_w != NULL) {
+		return node_w(c, n);
+	}
 	return n->width != 0 ? n->width : 140.0f;
 }
 
@@ -360,7 +363,8 @@ static bool ui_frame_differs(float a, float b) {
 	return !(fabsf(a - b) <= 0.01f); // nan differs
 }
 
-void ui_frame_fit(ui_node_canvas_t *c, ui_frame_node_h_t node_h, ui_frame_node_h_t node_top) {
+// node_h, node_top and node_w give the height, the preview above and the width of a node in canvas units; node_w may be NULL (stored width)
+void ui_frame_fit(ui_node_canvas_t *c, ui_frame_node_metric_t node_h, ui_frame_node_metric_t node_top, ui_frame_node_metric_t node_w) {
 	for (int i = 0; i < c->nodes->length; ++i) {
 		ui_node_t *f = c->nodes->buffer[i];
 		if (!ui_node_is_frame(f)) {
@@ -377,7 +381,7 @@ void ui_frame_fit(ui_node_canvas_t *c, ui_frame_node_h_t node_h, ui_frame_node_h
 				continue;
 			}
 			ids[valid++] = ids[j];
-			float mw     = ui_frame_node_w(m);
+			float mw     = ui_frame_member_w(c, m, node_w);
 			float mh     = node_h(c, m);
 			float mtop   = m->y - (node_top == NULL ? 0.0f : node_top(c, m));
 			if (valid == 1) {

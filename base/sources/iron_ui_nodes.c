@@ -903,6 +903,10 @@ static float ui_frame_node_h(ui_node_canvas_t *canvas, ui_node_t *node) {
 	return UI_NODE_H(canvas, node) / UI_NODES_SCALE();
 }
 
+static float ui_frame_node_w(ui_node_canvas_t *canvas, ui_node_t *node) {
+	return UI_NODE_W(node) / UI_NODES_SCALE();
+}
+
 // The preview is drawn above the node
 static float ui_frame_node_top(ui_node_canvas_t *canvas, ui_node_t *node) {
 	if (!(node->flags & UI_NODE_FLAG_PREVIEW) || ui_nodes_preview_texture == NULL) {
@@ -1275,7 +1279,7 @@ void ui_node_canvas(ui_nodes_t *nodes, ui_node_canvas_t *canvas) {
 		}
 	}
 	ui_frame_canvas_switched(canvas);
-	ui_frame_fit(canvas, ui_frame_node_h, ui_frame_node_top);
+	ui_frame_fit(canvas, ui_frame_node_h, ui_frame_node_top, ui_frame_node_w);
 	ui_node_t *frame_drop = NULL;
 	if (current_nodes->nodes_drag && moved && !dragging_link) {
 		float cx, cy;
@@ -1286,7 +1290,7 @@ void ui_node_canvas(ui_nodes_t *nodes, ui_node_canvas_t *canvas) {
 		// Joined before drawing, so the frame fits the node on the drop itself
 		ui_frame_join(canvas, frame_drop, current_nodes->nodes_selected_id->buffer, current_nodes->nodes_selected_id->length);
 		current->changed = true;
-		ui_frame_fit(canvas, ui_frame_node_h, ui_frame_node_top);
+		ui_frame_fit(canvas, ui_frame_node_h, ui_frame_node_top, ui_frame_node_w);
 	}
 	if (current->input_released) {
 		ui_frame_placing = false;
@@ -1549,7 +1553,7 @@ void ui_node_canvas(ui_nodes_t *nodes, ui_node_canvas_t *canvas) {
 		}
 	}
 
-	ui_frame_fit(canvas, ui_frame_node_h, ui_frame_node_top);
+	ui_frame_fit(canvas, ui_frame_node_h, ui_frame_node_top, ui_frame_node_w);
 
 	if (ui_nodes_on_canvas_released != NULL && current->input_enabled && (current->input_released || current->input_released_r) && !ui_nodes_socket_released) {
 		ui_nodes_on_canvas_released();
