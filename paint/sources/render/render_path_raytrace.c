@@ -3,7 +3,11 @@
 
 f32 render_path_raytrace_uv_scale = 1.0;
 
+#ifdef IS_EDITOR
+#define OVERRIDE_MAX 256
+#else
 #define OVERRIDE_MAX 64
+#endif
 
 static mesh_data_t   *render_path_raytrace_override_data[OVERRIDE_MAX];
 static i32            render_path_raytrace_override_material[OVERRIDE_MAX];
