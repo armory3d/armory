@@ -768,7 +768,7 @@ static char *shader_type(void) {
 	return "wgsl";
 }
 
-static void compile_shader(char *file, char *name, char *defines, char *to_dir, char *temp) {
+static void compile_shader(char *file, char *name, char *defines, char *to_dir, char *temp, bool is_editor) {
 	char *type = shader_type();
 	char *to   = path_join(to_dir, string("%s.%s", name, type));
 	if (!fs_exists(file)) {
@@ -805,12 +805,16 @@ static void compile_shader(char *file, char *name, char *defines, char *to_dir, 
 	for (char *t = d != NULL ? strtok(d, " ") : NULL; t != NULL && names_count < 64; t = strtok(NULL, " ")) {
 		names[names_count++] = t;
 	}
+	if (is_editor && names_count < 64) {
+		names[names_count++] = "IS_EDITOR";
+	}
 	ashader(type, file, to, names, names_count);
 }
 
 static any_array_t *export_shaders(project_t *project, char *to_dir, char *temp) {
-	any_array_t *shaders = list_create();
-	char        *type    = shader_type();
+	any_array_t *shaders   = list_create();
+	char        *type      = shader_type();
+	bool         is_editor = list_contains(project->defines, "IS_EDITOR");
 	for (int i = 0; i < project->shader_matchers->length; ++i) {
 		matcher_t   *m     = project->shader_matchers->buffer[i];
 		bool         alone = m->destination != NULL; // add_shader
@@ -829,7 +833,7 @@ static any_array_t *export_shaders(project_t *project, char *to_dir, char *temp)
 			char *file = files->buffer[j];
 			char *name = alone ? m->destination : path_basename_noext(file);
 			printf("Compiling shader %d of %d (%s).\n", j + 1, (int)files->length, alone ? string("%s as %s", path_basename(file), name) : path_basename(file));
-			compile_shader(file, name, m->defines, to_dir, temp);
+			compile_shader(file, name, m->defines, to_dir, temp, is_editor);
 			compiled_shader_t *shader  = calloc(1, sizeof(compiled_shader_t));
 			char              *base    = path_resolve("build", "temp", name);
 			char              *compute = path_join(to_dir, string("%s.%s", name, type));

@@ -24,12 +24,12 @@ static bool has_compute_function(void) {
 	return false;
 }
 
-static void kong_compile_compute(char *shader_lang, const char *to) {
+static void kong_compile_compute(char *shader_lang, const char *to, int raytrace_max_objects) {
 	char *code;
 	int   size;
 	if (strcmp(shader_lang, "spirv") == 0) {
 		transform(TRANSFORM_FLAG_ONE_COMPONENT_SWIZZLE | TRANSFORM_FLAG_BINARY_UNIFY_LENGTH);
-		code = spirv_export_compute(&size);
+		code = spirv_export_compute(&size, raytrace_max_objects);
 	}
 	else if (strcmp(shader_lang, "metal") == 0) {
 		code = metal_export_compute();
@@ -71,7 +71,13 @@ void kong_compile(char *shader_lang, const char *from, const char *to, char **de
 	analyze();
 
 	if (has_compute_function()) {
-		kong_compile_compute(shader_lang, to);
+		int raytrace_max_objects = 64;
+		for (int i = 0; i < defines_count; ++i) {
+			if (strcmp(defines[i], "IS_EDITOR") == 0) {
+				raytrace_max_objects = 256;
+			}
+		}
+		kong_compile_compute(shader_lang, to, raytrace_max_objects);
 		return;
 	}
 

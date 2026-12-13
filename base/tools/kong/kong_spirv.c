@@ -4391,7 +4391,8 @@ void spirv_export2(char **vs, char **fs, int *vs_size, int *fs_size, bool debug)
 	*fs = spirv_export_fragment2(get_function(fragment_id), debug, fs_size);
 }
 
-static void write_geometry_globals(instructions_buffer *decorations, instructions_buffer *aggregate_types, instructions_buffer *global_vars) {
+static void write_geometry_globals(instructions_buffer *decorations, instructions_buffer *aggregate_types, instructions_buffer *global_vars,
+                                   int raytrace_max_objects) {
 	spirv_id uint_array = allocate_index();
 	write_instruction(aggregate_types, 3, SPIRV_OPCODE_TYPE_RUNTIME_ARRAY, (uint32_t[]){uint_array.id, spirv_uint_type.id});
 	write_op_decorate_value(decorations, uint_array, DECORATION_ARRAY_STRIDE, 4);
@@ -4421,7 +4422,8 @@ static void write_geometry_globals(instructions_buffer *decorations, instruction
 	write_op_decorate_value(decorations, instances_var, DECORATION_DESCRIPTOR_SET, 0);
 	write_op_decorate_value(decorations, instances_var, DECORATION_BINDING, RAYTRACE_INSTANCES_BINDING);
 
-	spirv_id textures              = write_type_array(aggregate_types, spirv_image_type, get_int_constant(RAYTRACE_GEOMETRY_TEXTURES_COUNT));
+	int      textures_count        = raytrace_max_objects > 0 ? raytrace_max_objects : RAYTRACE_GEOMETRY_TEXTURES_COUNT;
+	spirv_id textures              = write_type_array(aggregate_types, spirv_image_type, get_int_constant(textures_count));
 	spirv_id textures_pointer_type = write_type_pointer(aggregate_types, STORAGE_CLASS_UNIFORM_CONSTANT, textures);
 	geometry_texture_pointer_type  = write_type_pointer(aggregate_types, STORAGE_CLASS_UNIFORM_CONSTANT, spirv_image_type);
 	for (uint32_t i = 0; i < 3; ++i) {
@@ -4431,7 +4433,7 @@ static void write_geometry_globals(instructions_buffer *decorations, instruction
 	}
 }
 
-char *spirv_export_compute(int *size_out) {
+char *spirv_export_compute(int *size_out, int raytrace_max_objects) {
 	function *main = NULL;
 	for (function_id i = 0; get_function(i) != NULL; ++i) {
 		if (has_attribute(&get_function(i)->attributes, add_name("compute"))) {
@@ -4517,7 +4519,7 @@ char *spirv_export_compute(int *size_out) {
 
 	write_globals(&decorations, &aggregate_types, &global_vars, main, SHADER_STAGE_COMPUTE);
 	if (geometry) {
-		write_geometry_globals(&decorations, &aggregate_types, &global_vars);
+		write_geometry_globals(&decorations, &aggregate_types, &global_vars, raytrace_max_objects);
 	}
 
 	write_functions(&instructions, main, entry_point, SHADER_STAGE_COMPUTE, NO_TYPE);

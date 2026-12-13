@@ -934,7 +934,7 @@ void   cstyle_write_opcode(char *code, size_t *offset, opcode *o, type_string_fu
 char  *cstyle_float(char *buffer, float value);
 char  *metal_export(char *directory);
 char  *metal_export_compute(void);
-char  *spirv_export_compute(int *size);
+char  *spirv_export_compute(int *size, int raytrace_max_objects);
 size_t spirv_optimize(uint32_t *words, size_t word_count, size_t capacity);
 char  *wgsl_export_compute(void);
 char  *kong_preprocess(const char *source, char **defines, int defines_count);
