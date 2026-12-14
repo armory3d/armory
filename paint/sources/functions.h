@@ -909,6 +909,7 @@ bool                      ops_stencil_view_image_transform();
 void                      ops_stencil_view_image_render();
 void                      ops_touch_update();
 void                      tab_materials_draw(i32 *htab);
+bool                      ui_node_params_begin_columns(i32 canvas_type, bool *show);
 void                      ui_node_params_draw(i32 canvas_type, bool *show);
 void                      tab_materials_apply_picked_color(swatch_color_t *swatch, bool pbr);
 void                      tab_materials_accept_swatch_drop(swatch_color_t *swatch);

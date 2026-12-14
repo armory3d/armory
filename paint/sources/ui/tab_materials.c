@@ -225,10 +225,11 @@ void tab_materials_draw_slots_menu() {
 	}
 }
 
-void tab_materials_draw_slots(bool mini) {
+void tab_materials_draw_slots(bool mini, bool split) {
 	f32 a     = mini ? 1.0 : ui_base_asset_scale();
 	i32 slotw = math_floor((50 * a + 1) * UI_SCALE() + g_config->window_scale * 2);
-	i32 num   = math_floor(g_ui->_window_w / (float)slotw);
+	f32 w     = split ? g_ui->_w : g_ui->_window_w;
+	i32 num   = math_floor(w / (float)slotw);
 	if (num == 0) {
 		return;
 	}
@@ -373,9 +374,13 @@ void tab_materials_draw_slots(bool mini) {
 	}
 
 	if (base_drag_material != NULL && tab_materials_drag_pos == g_project->_->materials->length) {
+		f32 _x   = g_ui->_x;
+		f32 _y   = g_ui->_y;
 		g_ui->_x = uix;
 		g_ui->_y = uiy;
 		ui_fill(imgw_val + 1, -2, 2, imgw_val + 4, g_theme->HIGHLIGHT_COL);
+		g_ui->_x = _x;
+		g_ui->_y = _y;
 	}
 
 	if (!drag_pos_set) {
@@ -431,7 +436,7 @@ void tab_materials_draw_mini(i32 *htab) {
 
 	ui_end_sticky();
 	ui_separator(3, false);
-	tab_materials_draw_slots(true);
+	tab_materials_draw_slots(true, false);
 }
 
 void tab_materials_draw_edit() {
@@ -460,7 +465,8 @@ void tab_materials_draw_full(i32 *htab) {
 
 		ui_end_sticky();
 		ui_separator(3, false);
-		tab_materials_draw_slots(false);
+		bool split = ui_node_params_begin_columns(CANVAS_TYPE_MATERIAL, &g_config->material_params);
+		tab_materials_draw_slots(false, split);
 		ui_node_params_draw(CANVAS_TYPE_MATERIAL, &g_config->material_params);
 	}
 }

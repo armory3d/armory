@@ -14,6 +14,12 @@ static i32               ui_node_params_color_id = -1; // Color popup node, the 
 static ui_id_t           ui_node_params_combo_id = 0;  // Texture combo of the socket buttons
 static ui_color_state_t  ui_node_params_color_state;
 static f32               ui_node_params_heights[3]; // Parameters height of the last frame per canvas type
+static bool              ui_node_params_split   = false;
+static f32               ui_node_params_split_x = 0.0;
+static f32               ui_node_params_split_y = 0.0;
+static f32               ui_node_params_split_w = 0.0;
+static f32               ui_node_params_col_x   = 0.0;
+static f32               ui_node_params_col_w   = 0.0;
 
 static ui_node_canvas_t *ui_node_params_get_canvas(i32 canvas_type) {
 	if (canvas_type == CANVAS_TYPE_MESH) {
@@ -347,7 +353,7 @@ static void ui_node_params_draw_preview(gpu_texture_t *img) {
 // Stroke preview of the brush, spans the width of the panel
 static void ui_node_params_draw_brush_preview() {
 	gpu_texture_t *img = g_context->brush->image_wave;
-	f32            w   = math_floor(g_ui->_window_w - 24 * UI_SCALE());
+	f32            w   = math_max(1.0, math_floor(g_ui->_w - 16 * UI_SCALE()));
 	f32            h   = math_floor(w * ops_render_brush_wave_strip);
 	if (img != NULL && g_context->brush->preview_ready) {
 		draw_set_color(0xffffffff);
@@ -466,7 +472,7 @@ static f32 ui_node_params_measure(i32 canvas_type, ui_node_t *node) {
 	f32 _x   = g_ui->_x;
 	f32 _y   = g_ui->_y;
 	f32 _w   = g_ui->_w;
-	f32 y    = g_ui->current_window->texture.height + g_ui->current_window->scroll_offset + 1;
+	f32 y    = g_ui->current_window->texture.height + 1;
 	g_ui->_y = y;
 	g_ui->_w -= 8 * UI_SCALE();
 	if (canvas_type == CANVAS_TYPE_BRUSH) {
@@ -481,7 +487,61 @@ static f32 ui_node_params_measure(i32 canvas_type, ui_node_t *node) {
 	return h;
 }
 
+static void ui_node_params_draw_toggle(bool *show) {
+	// Highlighted while the parameters are shown, only outlined otherwise
+	i32 _BUTTON_COL     = g_theme->BUTTON_COL;
+	i32 _HOVER_COL      = g_theme->HOVER_COL;
+	i32 _HIGHLIGHT_COL  = g_theme->HIGHLIGHT_COL;
+	i32 _FILL_BUTTON_BG = g_theme->FILL_BUTTON_BG;
+	if (*show) {
+		g_theme->BUTTON_COL = g_theme->HIGHLIGHT_COL;
+		g_theme->HOVER_COL  = g_theme->HIGHLIGHT_COL;
+	}
+	else {
+		g_theme->FILL_BUTTON_BG = false;
+		g_theme->HIGHLIGHT_COL  = g_theme->HOVER_COL; // Unfilled buttons hover with the highlight color
+	}
+	if (ui_button(tr("Parameters"), UI_ALIGN_CENTER, "")) {
+		*show = !*show;
+		// Lay out again next frame, the parameters are drawn above the button or in the second column
+		g_ui->current_window->redraws = 3;
+	}
+	g_theme->BUTTON_COL     = _BUTTON_COL;
+	g_theme->HOVER_COL      = _HOVER_COL;
+	g_theme->HIGHLIGHT_COL  = _HIGHLIGHT_COL;
+	g_theme->FILL_BUTTON_BG = _FILL_BUTTON_BG;
+}
+
+// Split the tab into two columns when wide enough for both the list and the parameters
+static f32 ui_node_params_split_min_w() {
+	return 500 * UI_SCALE();
+}
+
+static f32 ui_node_params_column_w(f32 total_w) {
+	f32 max_w = ui_base_sidebar_full_w(g_config->large_asset_previews) * UI_SCALE();
+	return math_floor(math_min(total_w * 0.5, max_w));
+}
+
+bool ui_node_params_begin_columns(i32 canvas_type, bool *show) {
+	ui_node_params_split = *show && g_ui->_window_w > ui_node_params_split_min_w() && ui_node_params_source(canvas_type) != NULL;
+	if (!ui_node_params_split) {
+		return false;
+	}
+	f32 gap                = UI_ELEMENT_OFFSET();
+	f32 col_w              = ui_node_params_column_w(g_ui->_w);
+	ui_node_params_split_x = g_ui->_x;
+	ui_node_params_split_y = g_ui->_y;
+	ui_node_params_split_w = g_ui->_w;
+	ui_node_params_col_w   = col_w;
+	ui_node_params_col_x   = g_ui->_x + g_ui->_w - col_w;
+	g_ui->_w               = g_ui->_w - col_w - gap;
+	return true;
+}
+
 void ui_node_params_draw(i32 canvas_type, bool *show) {
+	bool split           = ui_node_params_split;
+	ui_node_params_split = false;
+
 	// Apply the picked texture once the combo is closed, escape submits the initial value
 	if (ui_node_params_combo_id != 0 && g_ui->submit_combo_id == ui_node_params_combo_id && g_ui->combo_selected_id == 0) {
 		g_ui->submit_combo_id = 0;
@@ -492,16 +552,73 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 
 	ui_node_t *node = ui_node_params_source(canvas_type);
 	if (node == NULL) {
+		if (split) {
+			g_ui->_x = ui_node_params_split_x;
+			g_ui->_w = ui_node_params_split_w;
+		}
+		return;
+	}
+
+	i32 inset = ui_dock_sidebar_button_inset();
+	f32 pad   = UI_ELEMENT_OFFSET() * 2;
+
+	if (split) {
+		f32 col1_end_y = g_ui->_y;
+		f32 top_y      = ui_node_params_split_y;
+		f32 unscrolled = top_y - g_ui->current_window->scroll_offset;
+
+		g_ui->_x = ui_node_params_col_x;
+		g_ui->_w = ui_node_params_col_w;
+
+		if (ui_node_params_heights[canvas_type] == 0) {
+			ui_node_params_heights[canvas_type] = ui_node_params_measure(canvas_type, node);
+		}
+		f32 params_h   = ui_node_params_heights[canvas_type];
+		f32 section_h  = pad + params_h + UI_ELEMENT_H();
+		f32 avail_h    = math_max(0.0, g_ui->_window_h - unscrolled - UI_ELEMENT_OFFSET() - inset);
+		f32 max_scroll = math_max(0.0, section_h - avail_h);
+		f32 col_scroll = math_max(g_ui->current_window->scroll_offset, -max_scroll);
+
+		g_ui->_y      = unscrolled + col_scroll;
+		f32 section_y = g_ui->_y;
+		g_ui->_y += pad;
+		g_ui->_x += 4 * UI_SCALE(); // Keep the content inside the outline
+		g_ui->_w -= 8 * UI_SCALE();
+
+		f32 params_y = g_ui->_y;
+		ui_node_params_begin(canvas_type);
+		if (canvas_type == CANVAS_TYPE_BRUSH) {
+			ui_node_params_draw_brush_preview();
+		}
+		g_ui->_w -= ui_node_params_socket_w();
+		ui_node_params_draw_values(canvas_type, node);
+		g_ui->_w += ui_node_params_socket_w();
+		ui_node_params_end(canvas_type);
+		if (g_ui->_y - params_y != params_h) {
+			ui_node_params_heights[canvas_type] = g_ui->_y - params_y;
+			g_ui->current_window->redraws       = 3;
+		}
+
+		ui_node_params_draw_toggle(show);
+
+		g_ui->_y -= UI_ELEMENT_OFFSET();
+		g_ui->_x = ui_node_params_col_x;
+		g_ui->_w = ui_node_params_col_w;
+		f32 h    = g_ui->_y - section_y;
+		ui_rect_round(1, -h / UI_SCALE(), g_ui->_w / (float)UI_SCALE() - 2, h / UI_SCALE(), g_theme->BUTTON_COL, 2);
+
+		f32 col2_end_y = top_y + h + UI_ELEMENT_OFFSET() + inset;
+		g_ui->_x       = ui_node_params_split_x;
+		g_ui->_w       = ui_node_params_split_w;
+		g_ui->_y       = math_max(col1_end_y + inset, col2_end_y);
 		return;
 	}
 
 	// Outlined section with the toggle button at the bottom of the tab, the parameters expand it upwards
 	// Toggle button sticks to the bottom of the tab, in line with the collapsed status bar
-	i32 inset  = ui_dock_sidebar_button_inset();
 	f32 bottom = g_ui->_window_h - UI_ELEMENT_H() - UI_ELEMENT_OFFSET() - inset + g_ui->current_window->scroll_offset;
 	f32 _x     = g_ui->_x;
 	f32 _w     = g_ui->_w;
-	f32 pad    = UI_ELEMENT_OFFSET() * 2;
 	g_ui->_y += pad;
 	// Parameters rest on the button when there is space, placed by their height in the last frame
 	// Measured up front when shown for the first time, the misplaced frame would reserve a scrollbar
@@ -544,28 +661,7 @@ void ui_node_params_draw(i32 canvas_type, bool *show) {
 		ui_node_params_clear(section_y);
 	}
 
-	// Highlighted while the parameters are shown, only outlined otherwise
-	i32 _BUTTON_COL     = g_theme->BUTTON_COL;
-	i32 _HOVER_COL      = g_theme->HOVER_COL;
-	i32 _HIGHLIGHT_COL  = g_theme->HIGHLIGHT_COL;
-	i32 _FILL_BUTTON_BG = g_theme->FILL_BUTTON_BG;
-	if (*show) {
-		g_theme->BUTTON_COL = g_theme->HIGHLIGHT_COL;
-		g_theme->HOVER_COL  = g_theme->HIGHLIGHT_COL;
-	}
-	else {
-		g_theme->FILL_BUTTON_BG = false;
-		g_theme->HIGHLIGHT_COL  = g_theme->HOVER_COL; // Unfilled buttons hover with the highlight color
-	}
-	if (ui_button(tr("Parameters"), UI_ALIGN_CENTER, "")) {
-		*show = !*show;
-		// Lay out again next frame, the parameters are drawn above the button
-		g_ui->current_window->redraws = 2;
-	}
-	g_theme->BUTTON_COL     = _BUTTON_COL;
-	g_theme->HOVER_COL      = _HOVER_COL;
-	g_theme->HIGHLIGHT_COL  = _HIGHLIGHT_COL;
-	g_theme->FILL_BUTTON_BG = _FILL_BUTTON_BG;
+	ui_node_params_draw_toggle(show);
 
 	// Drop the offset after the button, the content has to end inside the window or a scrollbar is reserved
 	g_ui->_y -= UI_ELEMENT_OFFSET();

@@ -1471,7 +1471,7 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 	f32 uix    = g_ui->_x;
 	f32 uiy    = g_ui->_y;
 
-	if (base_is_dragging && base_drag_material != NULL && context_in_meshes()) {
+	if (base_is_dragging && base_drag_material != NULL && context_in_meshes() && mouse_x < g_ui->_window_x + uix + uiw) {
 		f32 absy = g_ui->_window_y + g_ui->_y;
 		if (mouse_y > absy && mouse_y < absy + step * 2) {
 			tab_meshes_material_drop_index = i;
@@ -1480,10 +1480,10 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 	}
 
 	// Highlight drag destination
-	if (base_is_dragging && base_drag_mesh != NULL && context_in_meshes()) {
+	if (base_is_dragging && base_drag_mesh != NULL && context_in_meshes() && mouse_x < g_ui->_window_x + uix + uiw) {
 		f32 absy   = g_ui->_window_y + g_ui->_y;
-		f32 checkw = (g_ui->_window_w / 100.0 * 8) / (float)UI_SCALE();
-		f32 w      = (g_ui->_window_w / (float)UI_SCALE() - 2) - checkw;
+		f32 checkw = (uiw / 100.0 * 8) / (float)UI_SCALE();
+		f32 w      = (uiw / (float)UI_SCALE() - 2) - checkw;
 		if (mouse_y > absy + step && mouse_y < absy + step * 3) {
 			g_context->drag_dest = i + 1; // Insert after this slot
 			ui_fill(checkw, step * 2, w, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
@@ -1654,7 +1654,7 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 	if (has_children) {
 		g_ui->_x      = uix + uiw * 0.90;
 		g_ui->_y      = uiy + center;
-		g_ui->_w      = uiw * 0.15;
+		g_ui->_w      = uiw * 0.10;
 		bool expanded = !tab_meshes_is_collapsed(o);
 		ui_panel(&expanded, "", false, false, true);
 		tab_meshes_set_collapsed(o, !expanded);
@@ -1770,6 +1770,7 @@ void tab_meshes_draw(i32 *htab) {
 		ui_end_sticky();
 		g_ui->_y += 2;
 
+		ui_node_params_begin_columns(CANVAS_TYPE_MESH, &g_config->mesh_params);
 		tab_meshes_highlight_odd_lines();
 
 		tab_meshes_material_drop_index = -1;
