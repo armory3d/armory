@@ -10,21 +10,24 @@
 ui_window_t *build_hwnd = NULL;
 bool         build_show = false;
 
-static iron_thread_t build_thread;
-static iron_mutex_t  build_mutex;
-static char         *build_cmd       = NULL;
-static volatile bool build_running   = false;
-static volatile bool build_finished  = false;
-static volatile bool build_log_dirty = false;
-static i32           build_exit_code = 0;
-static char          build_log[BUILD_LOG_MAX];
-static i32           build_log_len = 0;
-static char          build_log_view[BUILD_LOG_MAX];
-static bool          build_follow     = true;  // Scroll with the output
-static bool          build_filter     = false; // Show error lines only
-static i32           build_config     = 0;     // Debug or release
-static bool          build_clean_next = false;
-static f32           build_bottom     = 0; // Scroll offset of the last row
+static iron_thread_t   build_thread;
+static iron_mutex_t    build_mutex;
+static char           *build_cmd       = NULL;
+static volatile bool   build_running   = false;
+static volatile bool   build_finished  = false;
+static volatile bool   build_log_dirty = false;
+static i32             build_exit_code = 0;
+static char            build_log[BUILD_LOG_MAX];
+static i32             build_log_len = 0;
+static char            build_log_view[BUILD_LOG_MAX];
+static bool            build_follow      = true;  // Scroll with the output
+static bool            build_filter      = false; // Show error lines only
+static i32             build_config      = 0;     // Debug or release
+static string_array_t *build_targets     = NULL;  // Subprojects with project.c when a repository root is opened
+static i32             build_target      = 0;
+static char           *build_targets_dir = NULL;
+static bool            build_clean_next  = false;
+static f32             build_bottom      = 0; // Scroll offset of the last row
 
 // Called from the build thread
 static void build_log_append(char *s) {
@@ -102,19 +105,66 @@ static char *build_find_make(char *dir) {
 	return NULL;
 }
 
+// Finds buildable subprojects when a repository root is opened
+void build_refresh_targets() {
+	char *prev = NULL;
+	if (build_targets != NULL && build_targets_dir != NULL && pad_project_dir != NULL && string_equals(build_targets_dir, pad_project_dir) &&
+	    build_target >= 0 && build_target < (i32)build_targets->length) {
+		prev = string_copy(build_targets->buffer[build_target]);
+	}
+	if (build_targets != NULL) {
+		for (i32 i = 0; i < (i32)build_targets->length; ++i) {
+			free(build_targets->buffer[i]);
+		}
+		array_delete(build_targets);
+	}
+	free(build_targets_dir);
+	build_targets     = string_array_create(0);
+	build_target      = 0;
+	build_targets_dir = pad_project_dir != NULL ? string_copy(pad_project_dir) : NULL;
+	if (pad_project_dir != NULL && !iron_file_exists(path_join(pad_project_dir, "project.c"))) {
+		any_array_t *files = file_read_directory(pad_project_dir);
+		for (i32 i = 0; i < (i32)files->length; ++i) {
+			char *name = files->buffer[i];
+			if (name[0] == '\0' || name[0] == '.') {
+				continue;
+			}
+			char *dir = path_join(pad_project_dir, name);
+			if (!iron_is_directory(dir) || !iron_file_exists(path_join(dir, "project.c"))) {
+				continue;
+			}
+			if (iron_is_directory(path_join(path_join(dir, "tools"), "amake"))) { // Skip base
+				continue;
+			}
+			string_array_push(build_targets, string_copy(name));
+		}
+		i32 idx = prev != NULL ? string_array_index_of(build_targets, prev) : -1;
+		if (idx < 0) {
+			idx = string_array_index_of(build_targets, "paint");
+		}
+		build_target = idx >= 0 ? idx : 0;
+	}
+	free(prev);
+	if (build_hwnd != NULL) {
+		build_hwnd->redraws = 2;
+	}
+}
+
 // Folder with the project.c to build
 static char *build_dir() {
 	if (pad_project_dir == NULL) {
 		return NULL;
 	}
-	char *dir = pad_project_dir;
-	if (!iron_file_exists(path_join(dir, "project.c"))) {
-		dir = path_join(pad_project_dir, "paint"); // Repository root is opened
-		if (!iron_file_exists(path_join(dir, "project.c"))) {
-			return NULL;
+	if (iron_file_exists(path_join(pad_project_dir, "project.c"))) {
+		return pad_project_dir;
+	}
+	if (build_targets != NULL && build_target >= 0 && build_target < (i32)build_targets->length) {
+		char *dir = path_join(pad_project_dir, build_targets->buffer[build_target]);
+		if (iron_file_exists(path_join(dir, "project.c"))) {
+			return dir;
 		}
 	}
-	return dir;
+	return NULL;
 }
 
 // Deletes the build folder, debug and release builds do not mix
@@ -217,7 +267,8 @@ bool build_idle_wake() {
 }
 
 void build_init() {
-	build_hwnd = ui_window_create();
+	build_hwnd    = ui_window_create();
+	build_targets = string_array_create(0);
 	iron_mutex_init(&build_mutex);
 }
 
@@ -272,6 +323,10 @@ void build_render(i32 x, i32 y, i32 w, i32 h) {
 	if (row_ratios == NULL) {
 		row_ratios = f32_array_create_from_raw((f32[]){0.5, 0.25, 0.25}, 3);
 	}
+	static f32_array_t *row_ratios_targets = NULL;
+	if (row_ratios_targets == NULL) {
+		row_ratios_targets = f32_array_create_from_raw((f32[]){0.25, 0.25, 0.25, 0.25}, 4);
+	}
 	static string_array_t *configs = NULL;
 	if (configs == NULL) {
 		configs            = string_array_create(2);
@@ -279,8 +334,12 @@ void build_render(i32 x, i32 y, i32 w, i32 h) {
 		configs->buffer[1] = "Release";
 	}
 	ui_begin_sticky();
-	ui_row(row_ratios);
+	bool show_targets = build_targets != NULL && build_targets->length > 1;
+	ui_row(show_targets ? row_ratios_targets : row_ratios);
 	ui_text("", UI_ALIGN_LEFT, 0x00000000);
+	if (show_targets) {
+		ui_combo(&build_target, build_targets, "", false, UI_ALIGN_LEFT, false);
+	}
 	static i32 last_config = 0;
 	ui_combo(&build_config, configs, "", false, UI_ALIGN_LEFT, false);
 	if (build_config != last_config) {

@@ -270,6 +270,7 @@ void pad_open_project(char *dir) {
 	pad_project_dir = dir;
 	editor_close_all();
 	browser_open(dir);
+	build_refresh_targets();
 	if (git_show) {
 		git_refresh();
 	}
@@ -286,6 +287,7 @@ static void pad_close_project() {
 	editor_close_all();
 	browser_root   = NULL;
 	search_results = any_array_create(0);
+	build_refresh_targets();
 	git_refresh();
 	picker_close();
 	pad_save_config();
@@ -303,6 +305,7 @@ void pad_shutdown() {
 
 void pad_foreground() {
 	browser_refresh();
+	build_refresh_targets();
 	if (git_show) {
 		git_refresh();
 	}
