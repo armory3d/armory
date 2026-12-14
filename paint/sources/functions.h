@@ -1200,6 +1200,7 @@ ui_node_t                *script_mesh_group_create_group_node_at(char *parent, c
 void                      script_mesh_group_update(char *group);
 bool                      nodes_mesh_group_contains(node_group_t *g, char *name, i32 depth);
 mesh_geo_t               *ops_geo_create(i32 vertex_count, i32 index_count);
+mesh_geo_t               *ops_geo_create_uninit(i32 vertex_count, i32 index_count);
 void                      ops_geo_free(mesh_geo_t *g);
 void                      ops_geo_uv_box(mesh_geo_t *g, f32 *mn, f32 *mx);
 mesh_geo_t               *ops_csg_boolean(mesh_geo_t *ga, mesh_geo_t *gb, i32 op);

@@ -132,20 +132,59 @@ void nodes_mesh_init() {
 
 // Geometry
 
-mesh_geo_t *ops_geo_create(i32 vertex_count, i32 index_count) {
+#define OPS_GEO_POOL_MAX 4
+static mesh_geo_t *ops_geo_pool[OPS_GEO_POOL_MAX];
+static i32         ops_geo_pool_count = 0;
+
+static mesh_geo_t *ops_geo_create_impl(i32 vertex_count, i32 index_count, bool zero) {
+	if (vertex_count >= 65536) {
+		for (i32 i = 0; i < ops_geo_pool_count; ++i) {
+			mesh_geo_t *g = ops_geo_pool[i];
+			if (g->vertex_capacity >= vertex_count && g->index_capacity >= index_count && g->vertex_capacity <= vertex_count * 2 &&
+			    g->index_capacity <= (index_count > 0 ? index_count * 2 : 65536)) {
+				ops_geo_pool[i] = ops_geo_pool[--ops_geo_pool_count];
+				g->vertex_count = vertex_count;
+				g->index_count  = index_count;
+				if (zero) {
+					memset(g->pos, 0, ((size_t)vertex_count * 3 + 1) * sizeof(f32));
+					memset(g->nor, 0, ((size_t)vertex_count * 3 + 1) * sizeof(f32));
+					memset(g->tex, 0, ((size_t)vertex_count * 2 + 1) * sizeof(f32));
+					memset(g->ind, 0, ((size_t)index_count + 1) * sizeof(u32));
+				}
+				return g;
+			}
+		}
+	}
+	i32         vcap   = vertex_count >= 65536 ? vertex_count + vertex_count / 16 : vertex_count;
+	i32         icap   = index_count >= 65536 ? index_count + index_count / 16 : index_count;
 	mesh_geo_t *g      = calloc(1, sizeof(mesh_geo_t));
 	g->vertex_count    = vertex_count;
 	g->index_count     = index_count;
-	g->vertex_capacity = vertex_count;
-	g->index_capacity  = index_count;
-	g->pos             = calloc(vertex_count * 3 + 1, sizeof(f32));
-	g->nor             = calloc(vertex_count * 3 + 1, sizeof(f32));
-	g->tex             = calloc(vertex_count * 2 + 1, sizeof(f32));
-	g->ind             = calloc(index_count + 1, sizeof(u32));
+	g->vertex_capacity = vcap;
+	g->index_capacity  = icap;
+	g->pos             = calloc((size_t)vcap * 3 + 1, sizeof(f32));
+	g->nor             = calloc((size_t)vcap * 3 + 1, sizeof(f32));
+	g->tex             = calloc((size_t)vcap * 2 + 1, sizeof(f32));
+	g->ind             = calloc((size_t)icap + 1, sizeof(u32));
 	return g;
 }
 
+mesh_geo_t *ops_geo_create(i32 vertex_count, i32 index_count) {
+	return ops_geo_create_impl(vertex_count, index_count, true);
+}
+
+mesh_geo_t *ops_geo_create_uninit(i32 vertex_count, i32 index_count) {
+	return ops_geo_create_impl(vertex_count, index_count, false);
+}
+
 void ops_geo_free(mesh_geo_t *g) {
+	if (g == NULL) {
+		return;
+	}
+	if (g->vertex_capacity >= 65536 && ops_geo_pool_count < OPS_GEO_POOL_MAX) {
+		ops_geo_pool[ops_geo_pool_count++] = g;
+		return;
+	}
 	free(g->pos);
 	free(g->nor);
 	free(g->tex);
@@ -240,40 +279,142 @@ mesh_geo_t *nodes_mesh_geo_from_data(mesh_data_t *md) {
 
 static i16 nodes_mesh_pack(f32 f) {
 	f     = f < -1.0f ? -1.0f : (f > 1.0f ? 1.0f : f);
-	f32 x = f * 32767.0;
+	f32 x = f * 32767.0f;
 	i32 t = (i32)x;
 	f32 r = x - (f32)t;
 	return (i16)(t + (r >= 0.5f) - (r <= -0.5f));
 }
 
-mesh_data_t *nodes_mesh_geo_to_data(mesh_geo_t *g, char *name) {
-	f32 scale_pos = 0.0;
-	f32 scale_tex = 1.0;
-	for (i32 i = 0; i < g->vertex_count; ++i) {
-		scale_pos = math_max(scale_pos, math_abs(g->pos[i * 3]));
-		scale_pos = math_max(scale_pos, math_abs(g->pos[i * 3 + 1]));
-		scale_pos = math_max(scale_pos, math_abs(g->pos[i * 3 + 2]));
-		scale_tex = math_max(scale_tex, math_abs(g->tex[i * 2]));
-		scale_tex = math_max(scale_tex, math_abs(g->tex[i * 2 + 1]));
-	}
-	if (scale_pos <= 0.0) {
-		scale_pos = 1.0;
-	}
+#define NODES_MESH_PACK_MAX_THREADS 16
 
+typedef struct {
+	const mesh_geo_t *g;
+	i16              *va0;
+	i16              *va1;
+	i16              *va2;
+	f32               inv_pos;
+	f32               inv_tex;
+	i32               start;
+	i32               end;
+	f32               scale_pos;
+	f32               scale_tex;
+} nodes_mesh_pack_job_t;
+
+static void nodes_mesh_scale_worker(void *param) {
+	nodes_mesh_pack_job_t *job = (nodes_mesh_pack_job_t *)param;
+	const f32             *pos = job->g->pos;
+	const f32             *tex = job->g->tex;
+	f32                    sp  = 0.0f;
+	f32                    st  = 1.0f;
+	for (i32 i = job->start; i < job->end; ++i) {
+		f32 ax = fabsf(pos[i * 3]);
+		f32 ay = fabsf(pos[i * 3 + 1]);
+		f32 az = fabsf(pos[i * 3 + 2]);
+		f32 tu = fabsf(tex[i * 2]);
+		f32 tv = fabsf(tex[i * 2 + 1]);
+		if (ax > sp)
+			sp = ax;
+		if (ay > sp)
+			sp = ay;
+		if (az > sp)
+			sp = az;
+		if (tu > st)
+			st = tu;
+		if (tv > st)
+			st = tv;
+	}
+	job->scale_pos = sp;
+	job->scale_tex = st;
+}
+
+static void nodes_mesh_pack_worker(void *param) {
+	nodes_mesh_pack_job_t *job     = (nodes_mesh_pack_job_t *)param;
+	const f32             *pos     = job->g->pos;
+	const f32             *nor     = job->g->nor;
+	const f32             *tex     = job->g->tex;
+	i16                   *va0     = job->va0;
+	i16                   *va1     = job->va1;
+	i16                   *va2     = job->va2;
+	f32                    inv_pos = job->inv_pos;
+	f32                    inv_tex = job->inv_tex;
+	for (i32 i = job->start; i < job->end; ++i) {
+		va0[i * 4]     = nodes_mesh_pack(pos[i * 3] * inv_pos);
+		va0[i * 4 + 1] = nodes_mesh_pack(pos[i * 3 + 1] * inv_pos);
+		va0[i * 4 + 2] = nodes_mesh_pack(pos[i * 3 + 2] * inv_pos);
+		va0[i * 4 + 3] = nodes_mesh_pack(nor[i * 3 + 2]);
+		va1[i * 2]     = nodes_mesh_pack(nor[i * 3]);
+		va1[i * 2 + 1] = nodes_mesh_pack(nor[i * 3 + 1]);
+		va2[i * 2]     = nodes_mesh_pack(tex[i * 2] * inv_tex);
+		va2[i * 2 + 1] = nodes_mesh_pack(tex[i * 2 + 1] * inv_tex);
+	}
+}
+
+static void nodes_mesh_geo_pack_into(const mesh_geo_t *g, i16_array_t *va0, i16_array_t *va1, i16_array_t *va2, f32 *out_scale_pos, f32 *out_scale_tex) {
+	i32 vc      = g->vertex_count;
+	i32 threads = vc >= 32768 ? iron_hardware_threads() : 1;
+	if (threads > NODES_MESH_PACK_MAX_THREADS) {
+		threads = NODES_MESH_PACK_MAX_THREADS;
+	}
+	f32 scale_pos = 0.0f;
+	f32 scale_tex = 1.0f;
+	if (threads <= 1) {
+		nodes_mesh_pack_job_t job = {g, va0->buffer, va1->buffer, va2->buffer, 1.0f, 1.0f, 0, vc, 0.0f, 1.0f};
+		nodes_mesh_scale_worker(&job);
+		scale_pos   = job.scale_pos > 0.0f ? job.scale_pos : 1.0f;
+		scale_tex   = job.scale_tex;
+		job.inv_pos = 1.0f / scale_pos;
+		job.inv_tex = 1.0f / scale_tex;
+		nodes_mesh_pack_worker(&job);
+	}
+	else {
+		nodes_mesh_pack_job_t jobs[NODES_MESH_PACK_MAX_THREADS];
+		iron_thread_t         workers[NODES_MESH_PACK_MAX_THREADS];
+		for (i32 ti = 0; ti < threads; ++ti) {
+			i32 s    = (i32)((i64)vc * ti / threads);
+			i32 e    = (i32)((i64)vc * (ti + 1) / threads);
+			jobs[ti] = (nodes_mesh_pack_job_t){g, va0->buffer, va1->buffer, va2->buffer, 1.0f, 1.0f, s, e, 0.0f, 1.0f};
+			if (ti > 0) {
+				iron_thread_init(&workers[ti], nodes_mesh_scale_worker, &jobs[ti]);
+			}
+		}
+		nodes_mesh_scale_worker(&jobs[0]);
+		scale_pos = jobs[0].scale_pos;
+		scale_tex = jobs[0].scale_tex;
+		for (i32 ti = 1; ti < threads; ++ti) {
+			iron_thread_wait_and_destroy(&workers[ti]);
+			if (jobs[ti].scale_pos > scale_pos)
+				scale_pos = jobs[ti].scale_pos;
+			if (jobs[ti].scale_tex > scale_tex)
+				scale_tex = jobs[ti].scale_tex;
+		}
+		if (scale_pos <= 0.0f) {
+			scale_pos = 1.0f;
+		}
+		f32 inv_pos = 1.0f / scale_pos;
+		f32 inv_tex = 1.0f / scale_tex;
+		for (i32 ti = 0; ti < threads; ++ti) {
+			jobs[ti].inv_pos = inv_pos;
+			jobs[ti].inv_tex = inv_tex;
+			if (ti > 0) {
+				iron_thread_init(&workers[ti], nodes_mesh_pack_worker, &jobs[ti]);
+			}
+		}
+		nodes_mesh_pack_worker(&jobs[0]);
+		for (i32 ti = 1; ti < threads; ++ti) {
+			iron_thread_wait_and_destroy(&workers[ti]);
+		}
+	}
+	*out_scale_pos = scale_pos;
+	*out_scale_tex = scale_tex;
+}
+
+mesh_data_t *nodes_mesh_geo_to_data(mesh_geo_t *g, char *name) {
 	i16_array_t *va0  = i16_array_create(g->vertex_count * 4);
 	i16_array_t *va1  = i16_array_create(g->vertex_count * 2);
 	i16_array_t *va2  = i16_array_create(g->vertex_count * 2);
 	u32_array_t *inda = u32_array_create(g->index_count);
-	for (i32 i = 0; i < g->vertex_count; ++i) {
-		va0->buffer[i * 4]     = nodes_mesh_pack(g->pos[i * 3] / scale_pos);
-		va0->buffer[i * 4 + 1] = nodes_mesh_pack(g->pos[i * 3 + 1] / scale_pos);
-		va0->buffer[i * 4 + 2] = nodes_mesh_pack(g->pos[i * 3 + 2] / scale_pos);
-		va0->buffer[i * 4 + 3] = nodes_mesh_pack(g->nor[i * 3 + 2]);
-		va1->buffer[i * 2]     = nodes_mesh_pack(g->nor[i * 3]);
-		va1->buffer[i * 2 + 1] = nodes_mesh_pack(g->nor[i * 3 + 1]);
-		va2->buffer[i * 2]     = nodes_mesh_pack(g->tex[i * 2] / scale_tex);
-		va2->buffer[i * 2 + 1] = nodes_mesh_pack(g->tex[i * 2 + 1] / scale_tex);
-	}
+	f32          scale_pos, scale_tex;
+	nodes_mesh_geo_pack_into(g, va0, va1, va2, &scale_pos, &scale_tex);
 	memcpy(inda->buffer, g->ind, g->index_count * sizeof(u32));
 
 	mesh_data_t *raw   = calloc(1, sizeof(mesh_data_t));
@@ -641,8 +782,9 @@ static mesh_geo_t *nodes_mesh_eval_node(ui_node_t *node) {
 	return g;
 }
 
-// Returns NULL when the original mesh is used as is
-static mesh_data_t *nodes_mesh_eval(mesh_nodes_t *slot, mesh_object_t *o) {
+// Returns NULL when the original mesh is used as is; reuses 'reuse' in place when topology matches
+static mesh_data_t *nodes_mesh_eval(mesh_nodes_t *slot, mesh_object_t *o, mesh_data_t *reuse, bool *reused) {
+	*reused = false;
 	mesh_scatter_clear(o->base->uid);
 	ui_node_t *output = NULL;
 	for (i32 i = 0; i < slot->canvas->nodes->length; ++i) {
@@ -683,6 +825,65 @@ static mesh_data_t *nodes_mesh_eval(mesh_nodes_t *slot, mesh_object_t *o) {
 		nodes_mesh_eval_unwrap            = false;
 	}
 
+	if (reuse != NULL && !nodes_mesh_eval_unwrap && reuse->vertex_arrays->length == 3) {
+		i16_array_t *va0      = reuse->vertex_arrays->buffer[0]->values;
+		i16_array_t *va1      = reuse->vertex_arrays->buffer[1]->values;
+		i16_array_t *va2      = reuse->vertex_arrays->buffer[2]->values;
+		u32_array_t *inda     = reuse->index_array;
+		bool         same_top = va0->length == g->vertex_count * 4 && inda->length == g->index_count &&
+		                        memcmp(inda->buffer, g->ind, (size_t)g->index_count * sizeof(u32)) == 0;
+#ifdef IRON_VULKAN
+		bool can_reuse = true;
+#else
+		bool can_reuse = same_top;
+#endif
+		if (can_reuse) {
+			if (!same_top) {
+				size_t need_v4 = (size_t)g->vertex_count * 4;
+				size_t need_v2 = (size_t)g->vertex_count * 2;
+				size_t need_i  = (size_t)g->index_count;
+				if (va0->capacity < need_v4) {
+					size_t cap    = need_v4 + need_v4 / 16;
+					va0->buffer   = realloc(va0->buffer, cap * sizeof(i16));
+					va0->capacity = cap;
+				}
+				if (va1->capacity < need_v2) {
+					size_t cap    = need_v2 + need_v2 / 16;
+					va1->buffer   = realloc(va1->buffer, cap * sizeof(i16));
+					va1->capacity = cap;
+				}
+				if (va2->capacity < need_v2) {
+					size_t cap    = need_v2 + need_v2 / 16;
+					va2->buffer   = realloc(va2->buffer, cap * sizeof(i16));
+					va2->capacity = cap;
+				}
+				if (inda->capacity < need_i) {
+					size_t cap     = need_i + need_i / 16;
+					inda->buffer   = realloc(inda->buffer, cap * sizeof(u32));
+					inda->capacity = cap;
+				}
+				va0->length                     = need_v4;
+				va1->length                     = need_v2;
+				va2->length                     = need_v2;
+				inda->length                    = need_i;
+				reuse->_->vertex_buffer->count  = (u32)g->vertex_count;
+				reuse->_->index_buffer->count   = (u32)g->index_count;
+				memcpy(inda->buffer, g->ind, need_i * sizeof(u32));
+			}
+			free(reuse->_->chunk_bounds);
+			reuse->_->chunk_bounds = NULL;
+			reuse->_->chunk_count  = 0;
+			nodes_mesh_geo_pack_into(g, va0, va1, va2, &reuse->scale_pos, &reuse->scale_tex);
+			mesh_data_build_vertices(reuse->_->vertex_buffer, reuse->vertex_arrays);
+			if (!same_top) {
+				mesh_data_build_indices(reuse->_->index_buffer, reuse->index_array);
+			}
+			ops_geo_free(g);
+			*reused = true;
+			return reuse;
+		}
+	}
+
 	mesh_data_t *md = nodes_mesh_geo_to_data(g, o->base->name);
 	ops_geo_free(g);
 	return md;
@@ -715,8 +916,10 @@ static u32 nodes_mesh_hash_canvas(u32 hash, ui_node_canvas_t *c, mesh_object_t *
 				mesh_data_t *data  = nodes_mesh_object_data(o, ref);
 				mat4_t       m     = nodes_mesh_object_matrix(o, ref);
 				i32          count = data->index_array->length;
+				u32          ver   = data->_->vertex_buffer != NULL ? data->_->vertex_buffer->version : 0;
 				hash               = nodes_mesh_hash_bytes(hash, &data, sizeof(data));
 				hash               = nodes_mesh_hash_bytes(hash, &count, sizeof(count));
+				hash               = nodes_mesh_hash_bytes(hash, &ver, sizeof(ver));
 				hash               = nodes_mesh_hash_bytes(hash, m.m, sizeof(f32) * 16);
 			}
 			hash = nodes_mesh_hash_bytes(hash, &ref, sizeof(ref));
@@ -726,8 +929,10 @@ static u32 nodes_mesh_hash_canvas(u32 hash, ui_node_canvas_t *c, mesh_object_t *
 			mesh_object_t *ref = nodes_mesh_node_object(n);
 			if (ref != NULL) {
 				i32 count = ref->data->index_array->length;
+				u32 ver   = ref->data->_->vertex_buffer != NULL ? ref->data->_->vertex_buffer->version : 0;
 				hash      = nodes_mesh_hash_bytes(hash, &ref->data, sizeof(ref->data));
 				hash      = nodes_mesh_hash_bytes(hash, &count, sizeof(count));
+				hash      = nodes_mesh_hash_bytes(hash, &ver, sizeof(ver));
 				hash      = nodes_mesh_hash_bytes(hash, ref->base->transform->world.m, sizeof(f32) * 16);
 			}
 			hash = nodes_mesh_hash_bytes(hash, &ref, sizeof(ref));
@@ -868,10 +1073,10 @@ bool nodes_mesh_holds(mesh_data_t *data) {
 	return false;
 }
 
-// Replaces the mesh of an object, the previous one is left to the caller
-static void nodes_mesh_set_data(mesh_object_t *o, mesh_data_t *data, bool unwrap) {
-	mesh_object_set_data(o, data);
-	transform_build_matrix(o->base->transform);
+static bool nodes_mesh_batching     = false;
+static bool nodes_mesh_batch_merged = false;
+
+static void nodes_mesh_after_data_changed(mesh_object_t *o, bool unwrap) {
 	nodes_mesh_refresh_pending = true; // Meshes using this one
 
 	physics_body_t *body = o->base->_->body;
@@ -883,7 +1088,12 @@ static void nodes_mesh_set_data(mesh_object_t *o, mesh_data_t *data, bool unwrap
 		ops_mesh_uv_unwrap(any_array_create_from_raw_tmp((void *[]){o}, 1));
 	}
 	else if (g_context->merged_object != NULL || g_project->_->paint_objects->length > 1) {
-		ops_mesh_merge(NULL);
+		if (nodes_mesh_batching) {
+			nodes_mesh_batch_merged = true;
+		}
+		else {
+			ops_mesh_merge(NULL);
+		}
 	}
 
 	if (!tab_timeline_playing) {
@@ -906,6 +1116,13 @@ static void nodes_mesh_set_data(mesh_object_t *o, mesh_data_t *data, bool unwrap
 	}
 }
 
+// Replaces the mesh of an object, the previous one is left to the caller
+static void nodes_mesh_set_data(mesh_object_t *o, mesh_data_t *data, bool unwrap) {
+	mesh_object_set_data(o, data);
+	transform_build_matrix(o->base->transform);
+	nodes_mesh_after_data_changed(o, unwrap);
+}
+
 void nodes_mesh_update(mesh_object_t *o, bool force) {
 	mesh_nodes_t *slot = nodes_mesh_get(o, false);
 	if (slot == NULL || nodes_mesh_script_running) {
@@ -921,13 +1138,21 @@ void nodes_mesh_update(mesh_object_t *o, bool force) {
 	slot->hash = hash;
 
 	bool         had_scatter = mesh_scatter_has(o->base->uid);
-	mesh_data_t *out         = nodes_mesh_eval(slot, o);
+	mesh_data_t *old         = o->data;
+	mesh_data_t *reuse       = (old != NULL && old != slot->input && old->_->owns_arrays && !ops_mesh_data_is_shared(old)) ? old : NULL;
+	bool         reused      = false;
+	mesh_data_t *out         = nodes_mesh_eval(slot, o, reuse, &reused);
 	if (out == NULL) {
 		out               = slot->input;
 		slot->reads_frame = false;
 	}
-	mesh_data_t *old = o->data;
 	if (out == old) {
+		if (reused) {
+			o->base->transform->scale_world = old->scale_pos;
+			transform_build_matrix(o->base->transform);
+			nodes_mesh_after_data_changed(o, false);
+			return;
+		}
 		if (had_scatter || mesh_scatter_has(o->base->uid)) {
 			render_path_raytrace_ready = false;
 			g_context->ddirty          = 2;
@@ -1044,7 +1269,8 @@ void nodes_mesh_apply_modifier(mesh_object_t *o) {
 	}
 	mesh_data_t *old  = o->data;
 	mesh_nodes_t temp = {.uid = o->base->uid, .canvas = nodes_mesh_modifier_canvas, .input = old, .output = old};
-	mesh_data_t *out  = nodes_mesh_eval(&temp, o);
+	bool         reused = false;
+	mesh_data_t *out    = nodes_mesh_eval(&temp, o, NULL, &reused);
 	if (out == NULL) {
 		return;
 	}
@@ -1126,6 +1352,38 @@ void nodes_mesh_source_changed(mesh_object_t *src) {
 	}
 }
 
+static bool nodes_mesh_canvas_has_side_effects(ui_node_canvas_t *c, i32 depth) {
+	for (i32 i = 0; i < c->nodes->length; ++i) {
+		ui_node_t *n = c->nodes->buffer[i];
+		if (string_equals(n->type, "MESH_SCRIPT") && n->buttons->length > 0 && n->buttons->buffer[0]->data != NULL) {
+			const char *text = (const char *)n->buttons->buffer[0]->data->buffer;
+			for (const char *p = strstr(text, "script_"); p != NULL; p = strstr(p + 7, "script_")) {
+				if (strncmp(p, "script_timeline_get_frame", 25) != 0) {
+					return true;
+				}
+			}
+		}
+		if (string_equals(n->type, "GROUP") && depth < NODES_MESH_MAX_DEPTH) {
+			node_group_t *g = nodes_mesh_get_group(n->name);
+			if (g != NULL && nodes_mesh_canvas_has_side_effects(g->canvas, depth + 1)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static bool nodes_mesh_is_referenced_visible(mesh_object_t *target) {
+	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
+		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
+		mesh_object_t *o    = nodes_mesh_object(slot->uid);
+		if (o != NULL && o != target && o->base->visible && nodes_mesh_canvas_reads(slot->canvas, target, 0)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void nodes_mesh_refresh() {
 	if (!nodes_mesh_refresh_pending || nodes_mesh_slots == NULL || mouse_down("left") || base_player) {
 		return;
@@ -1134,24 +1392,72 @@ void nodes_mesh_refresh() {
 	for (i32 i = 0; i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
+		if (o == NULL || (!o->base->visible && !nodes_mesh_is_referenced_visible(o) && !nodes_mesh_canvas_has_side_effects(slot->canvas, 0))) {
+			continue;
+		}
 		// Undo swaps the textures of layers, which changes the hash of layer mask nodes
-		if (o != NULL && (slot->dirty || nodes_mesh_has_node(slot->canvas, "MESH_OBJECT") || nodes_mesh_has_node(slot->canvas, "MESH_SCATTER") ||
-		                  nodes_mesh_has_node(slot->canvas, "LAYER_MASK") || nodes_mesh_has_node(slot->canvas, "MESH_DISPLACE"))) {
+		if (slot->dirty || nodes_mesh_has_node(slot->canvas, "MESH_OBJECT") || nodes_mesh_has_node(slot->canvas, "MESH_SCATTER") ||
+		    nodes_mesh_has_node(slot->canvas, "LAYER_MASK") || nodes_mesh_has_node(slot->canvas, "MESH_DISPLACE")) {
 			nodes_mesh_update(o, false);
 		}
 	}
 }
 
-// Rebuilds meshes whose scripts read the timeline frame
-void nodes_mesh_frame_changed() {
-	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
-		mesh_nodes_t *slot = nodes_mesh_slots->buffer[i];
-		if (slot->reads_frame && slot->frame != tab_timeline_selected_frame) {
-			mesh_object_t *o = nodes_mesh_object(slot->uid);
-			if (o != NULL) {
-				nodes_mesh_update(o, false);
+static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth);
+
+static void nodes_mesh_frame_update_deps(ui_node_canvas_t *c, mesh_nodes_t *self, i32 depth) {
+	for (i32 i = 0; i < c->nodes->length; ++i) {
+		ui_node_t *n = c->nodes->buffer[i];
+		if (string_equals(n->type, "MESH_OBJECT") || string_equals(n->type, "MESH_SCATTER")) {
+			mesh_object_t *ref = nodes_mesh_node_object(n);
+			if (ref != NULL) {
+				mesh_nodes_t *dep = nodes_mesh_find(ref->base->uid);
+				if (dep != NULL && dep != self) {
+					nodes_mesh_frame_update_slot(dep, depth + 1);
+				}
 			}
 		}
+		else if (string_equals(n->type, "GROUP") && depth < NODES_MESH_MAX_DEPTH) {
+			node_group_t *g = nodes_mesh_get_group(n->name);
+			if (g != NULL) {
+				nodes_mesh_frame_update_deps(g->canvas, self, depth + 1);
+			}
+		}
+	}
+}
+
+static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth) {
+	if (!slot->reads_frame || slot->frame == tab_timeline_selected_frame || depth > NODES_MESH_MAX_DEPTH) {
+		return;
+	}
+	mesh_object_t *o = nodes_mesh_object(slot->uid);
+	if (o == NULL) {
+		return;
+	}
+	if (!o->base->visible && !nodes_mesh_is_referenced_visible(o) && !nodes_mesh_canvas_has_side_effects(slot->canvas, 0)) {
+		return;
+	}
+	nodes_mesh_frame_update_deps(slot->canvas, slot, depth);
+	nodes_mesh_update(o, false);
+}
+
+// Rebuilds meshes whose scripts read the timeline frame
+void nodes_mesh_frame_changed() {
+	if (nodes_mesh_slots == NULL) {
+		return;
+	}
+	nodes_mesh_batching     = true;
+	nodes_mesh_batch_merged = false;
+	for (i32 i = 0; i < nodes_mesh_slots->length; ++i) {
+		mesh_nodes_t *slot = nodes_mesh_slots->buffer[i];
+		if (slot->reads_frame && slot->frame != tab_timeline_selected_frame) {
+			nodes_mesh_frame_update_slot(slot, 0);
+		}
+	}
+	nodes_mesh_batching = false;
+	if (nodes_mesh_batch_merged) {
+		nodes_mesh_batch_merged = false;
+		ops_mesh_merge(NULL);
 	}
 }
 

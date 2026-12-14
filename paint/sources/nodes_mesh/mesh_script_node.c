@@ -148,9 +148,38 @@ static mesh_geo_t *nodes_mesh_script_clean(mesh_geo_t *g, bool in_place) {
 	if (g == NULL || g->pos == NULL || g->nor == NULL || g->tex == NULL || g->ind == NULL) {
 		return ops_geo_create(0, 0);
 	}
-	i32         vertex_count = g->vertex_count < 0 ? 0 : (g->vertex_count > g->vertex_capacity ? g->vertex_capacity : g->vertex_count);
-	i32         index_count  = g->index_count < 0 ? 0 : (g->index_count > g->index_capacity ? g->index_capacity : g->index_count);
-	mesh_geo_t *c            = in_place ? g : ops_geo_create(vertex_count, index_count - index_count % 3);
+	i32 vertex_count = g->vertex_count < 0 ? 0 : (g->vertex_count > g->vertex_capacity ? g->vertex_capacity : g->vertex_count);
+	i32 index_count  = g->index_count < 0 ? 0 : (g->index_count > g->index_capacity ? g->index_capacity : g->index_count);
+	if (in_place) {
+		for (i32 i = 0; i < vertex_count * 3; ++i) {
+			if (!isfinite(g->pos[i])) {
+				g->pos[i] = 0.0f;
+			}
+			if (!isfinite(g->nor[i])) {
+				g->nor[i] = 0.0f;
+			}
+		}
+		for (i32 i = 0; i < vertex_count * 2; ++i) {
+			if (!isfinite(g->tex[i])) {
+				g->tex[i] = 0.0f;
+			}
+		}
+		i32 count = 0;
+		for (i32 i = 0; i + 2 < index_count; i += 3) {
+			if (g->ind[i] < (u32)vertex_count && g->ind[i + 1] < (u32)vertex_count && g->ind[i + 2] < (u32)vertex_count) {
+				if (count != i) {
+					g->ind[count]     = g->ind[i];
+					g->ind[count + 1] = g->ind[i + 1];
+					g->ind[count + 2] = g->ind[i + 2];
+				}
+				count += 3;
+			}
+		}
+		g->vertex_count = vertex_count;
+		g->index_count  = count;
+		return g;
+	}
+	mesh_geo_t *c = ops_geo_create(vertex_count, index_count - index_count % 3);
 	for (i32 i = 0; i < vertex_count * 3; ++i) {
 		c->pos[i] = isfinite(g->pos[i]) ? g->pos[i] : 0.0;
 		c->nor[i] = isfinite(g->nor[i]) ? g->nor[i] : 0.0;
@@ -158,7 +187,7 @@ static mesh_geo_t *nodes_mesh_script_clean(mesh_geo_t *g, bool in_place) {
 	for (i32 i = 0; i < vertex_count * 2; ++i) {
 		c->tex[i] = isfinite(g->tex[i]) ? g->tex[i] : 0.0;
 	}
-	i32 count = 0; // Stays at or behind i, so packing in place is safe
+	i32 count = 0;
 	for (i32 i = 0; i + 2 < index_count; i += 3) {
 		if (g->ind[i] < (u32)vertex_count && g->ind[i + 1] < (u32)vertex_count && g->ind[i + 2] < (u32)vertex_count) {
 			c->ind[count++] = g->ind[i];
@@ -216,9 +245,52 @@ mesh_geo_t *mesh_geo_mirror(mesh_geo_t *g, i32 axis) {
 	return nodes_mesh_script_track(nodes_mesh_geo_mirror(nodes_mesh_script_arg(g), axis));
 }
 
+static void nodes_mesh_script_copy_clean(mesh_geo_t *dst, mesh_geo_t *src, i32 voff, i32 *ioff) {
+	if (src == NULL || src->pos == NULL || src->nor == NULL || src->tex == NULL || src->ind == NULL) {
+		return;
+	}
+	i32 vc = src->vertex_count < 0 ? 0 : (src->vertex_count > src->vertex_capacity ? src->vertex_capacity : src->vertex_count);
+	i32 ic = src->index_count < 0 ? 0 : (src->index_count > src->index_capacity ? src->index_capacity : src->index_count);
+	f32 *dp = dst->pos + voff * 3;
+	f32 *dn = dst->nor + voff * 3;
+	f32 *dt = dst->tex + voff * 2;
+	for (i32 i = 0; i < vc * 3; ++i) {
+		dp[i] = isfinite(src->pos[i]) ? src->pos[i] : 0.0f;
+		dn[i] = isfinite(src->nor[i]) ? src->nor[i] : 0.0f;
+	}
+	for (i32 i = 0; i < vc * 2; ++i) {
+		dt[i] = isfinite(src->tex[i]) ? src->tex[i] : 0.0f;
+	}
+	i32 out = *ioff;
+	for (i32 i = 0; i + 2 < ic; i += 3) {
+		if (src->ind[i] < (u32)vc && src->ind[i + 1] < (u32)vc && src->ind[i + 2] < (u32)vc) {
+			dst->ind[out++] = src->ind[i] + (u32)voff;
+			dst->ind[out++] = src->ind[i + 1] + (u32)voff;
+			dst->ind[out++] = src->ind[i + 2] + (u32)voff;
+		}
+	}
+	*ioff = out;
+}
+
 mesh_geo_t *mesh_geo_join(mesh_geo_t *a, mesh_geo_t *b) {
-	mesh_geo_t *ca = nodes_mesh_script_arg(a);
-	return nodes_mesh_script_track(nodes_mesh_geo_join(ca, nodes_mesh_script_arg(b)));
+	i32 avc = (a != NULL && a->pos != NULL && a->nor != NULL && a->tex != NULL && a->ind != NULL)
+	              ? (a->vertex_count < 0 ? 0 : (a->vertex_count > a->vertex_capacity ? a->vertex_capacity : a->vertex_count))
+	              : 0;
+	i32 aic = (avc > 0 && a->index_count > 0) ? (a->index_count > a->index_capacity ? a->index_capacity : a->index_count) : 0;
+	i32 bvc = (b != NULL && b->pos != NULL && b->nor != NULL && b->tex != NULL && b->ind != NULL)
+	              ? (b->vertex_count < 0 ? 0 : (b->vertex_count > b->vertex_capacity ? b->vertex_capacity : b->vertex_count))
+	              : 0;
+	i32 bic = (bvc > 0 && b->index_count > 0) ? (b->index_count > b->index_capacity ? b->index_capacity : b->index_count) : 0;
+	mesh_geo_t *dst = ops_geo_create_uninit(avc + bvc, (aic - aic % 3) + (bic - bic % 3));
+	i32         io  = 0;
+	if (avc > 0) {
+		nodes_mesh_script_copy_clean(dst, a, 0, &io);
+	}
+	if (bvc > 0) {
+		nodes_mesh_script_copy_clean(dst, b, avc, &io);
+	}
+	dst->index_count = io;
+	return nodes_mesh_script_track(dst);
 }
 
 // Appends src to dst in place, transformed by m: the x, y, z axes then the translation (12 floats).
@@ -439,6 +511,46 @@ mesh_geo_t *mesh_script_node_eval(ui_node_t *node) {
 		}
 	}
 
+#ifdef WITH_TCC
+	minic_tcc_prog_t *prog = minic_tcc_prepare(text, "mesh script");
+	if (prog == NULL) {
+		for (i32 i = 1; i < node->inputs->length; ++i) {
+			if (inputs[i] != NULL) {
+				ops_geo_free(inputs[i]);
+			}
+		}
+		free(inputs);
+		return g;
+	}
+	// Compilation succeeded: hand over freshly evaluated input meshes directly without deep-copying
+	nodes_mesh_script_running = true;
+	nodes_mesh_script_count   = 0;
+	nodes_mesh_script_in      = nodes_mesh_script_track(g);
+	nodes_mesh_script_out     = nodes_mesh_script_in;
+	nodes_mesh_script_node    = node;
+	nodes_mesh_script_inputs  = inputs;
+	for (i32 i = 1; i < node->inputs->length; ++i) {
+		if (inputs[i] != NULL) {
+			inputs[i] = nodes_mesh_script_track(inputs[i]);
+		}
+	}
+	minic_tcc_run(prog);
+	minic_tcc_release(prog);
+	g = NULL;
+	for (i32 i = 0; i < nodes_mesh_script_count; ++i) {
+		if (nodes_mesh_script_geos[i] == nodes_mesh_script_out) {
+			nodes_mesh_script_geos[i] = nodes_mesh_script_geos[--nodes_mesh_script_count];
+			g                         = nodes_mesh_script_clean(nodes_mesh_script_out, true);
+			if (g != nodes_mesh_script_out) {
+				ops_geo_free(nodes_mesh_script_out);
+			}
+			break;
+		}
+	}
+	if (g == NULL) {
+		g = nodes_mesh_script_arg(nodes_mesh_script_out);
+	}
+#else
 	// The script works on a copy, the input passes through when it fails
 	nodes_mesh_script_running = true;
 	nodes_mesh_script_count   = 0;
@@ -455,11 +567,7 @@ mesh_geo_t *mesh_script_node_eval(ui_node_t *node) {
 	}
 
 	i32 errors = minic_error_count;
-#ifdef WITH_TCC
-	minic_tcc_eval(text, "mesh script");
-#else
 	minic_ctx_free(minic_eval_named(text, "mesh script"));
-#endif
 	if (minic_error_count == errors) {
 		ops_geo_free(g);
 		g = NULL;
@@ -478,6 +586,7 @@ mesh_geo_t *mesh_script_node_eval(ui_node_t *node) {
 			g = nodes_mesh_script_arg(nodes_mesh_script_out);
 		}
 	}
+#endif
 
 	for (i32 i = 0; i < nodes_mesh_script_count; ++i) {
 		ops_geo_free(nodes_mesh_script_geos[i]);
