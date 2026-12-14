@@ -19,7 +19,7 @@ static void editor_config_default(config_t *c) {
 	            -1, 1, 2, nodes_h, 0, DOCK_ROLE_VIEWS_INNER,
 	                1, 0, TAB_VIEW2D + 1000,
 	                1, 0, TAB_NODES + 1000,
-	        -1, 0, 0, 3334, 0, DOCK_ROLE_NONE,
+	        -1, 0, 0, 5000, 0, DOCK_ROLE_NONE,
 	            10, 0, TAB_TIMELINE, TAB_BROWSER, TAB_TEXTURES, TAB_FONTS, TAB_SOUNDS,
 	                   TAB_SWATCHES, TAB_PLUGINS, TAB_SCRIPTS, TAB_CONSOLE, TAB_DEBUG + 1000,
 	            -1, 0, 0, 5000, 0, DOCK_ROLE_NONE,
