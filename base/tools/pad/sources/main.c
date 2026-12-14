@@ -27,6 +27,7 @@ i32   pad_window_y      = -1;
 i32   pad_window_frames = 0; // Frames since the window rect changed
 char *pad_config_dir    = NULL;
 char *pad_config_file   = NULL;
+char *pad_config_target = "";
 char *pad_config_notes  = ""; // Kept as is when the config is saved
 
 char *pad_file_name(char *path) {
@@ -141,9 +142,9 @@ static i32 pad_panels() {
 	return (pad_browser_show ? 1 : 0) | (git_show ? 2 : 0) | (build_show ? 4 : 0) | (search_show ? 8 : 0);
 }
 
-#define PAD_CONFIG_LINES 10
+#define PAD_CONFIG_LINES 12
 
-// Remembers the last opened project and file, panel sizes, the window rect and the shown panels
+// Remembers the last opened project and file, panel sizes, the window rect, the shown panels and the build settings
 // Anything below these lines is free text
 static char *pad_config_path() {
 	return string("%sconfig.txt", iron_internal_save_path());
@@ -151,14 +152,16 @@ static char *pad_config_path() {
 
 void pad_save_config() {
 	// No project opened, keep the stored one unless it was closed
-	char *dir  = pad_project_dir != NULL ? pad_project_dir : (pad_config_dir != NULL ? pad_config_dir : "");
-	char *file = editor_current != NULL ? editor_current->path : "";
+	char *dir    = pad_project_dir != NULL ? pad_project_dir : (pad_config_dir != NULL ? pad_config_dir : "");
+	char *file   = editor_current != NULL ? editor_current->path : "";
+	char *target = pad_project_dir != NULL ? build_target_name() : (pad_config_target != NULL ? pad_config_target : "");
 	if (string_equals(file, pad_config_path())) { // Config opened in the editor, keep the stored file
 		file = pad_config_file != NULL ? pad_config_file : "";
 	}
-	pad_config_file = file;
-	char *s = string("%s\n%s\n%d\n%d\n%d\n%d\n%d\n%d\n%d\n%d\n%s", dir, file, (i32)pad_browser_w, (i32)pad_output_w, pad_window_w, pad_window_h, pad_window_x,
-	                 pad_window_y, editor_minimap_show ? 1 : 0, pad_panels(), pad_config_notes);
+	pad_config_file   = file;
+	pad_config_target = string_copy(target);
+	char    *s     = string("%s\n%s\n%d\n%d\n%d\n%d\n%d\n%d\n%d\n%d\n%s\n%d\n%s", dir, file, (i32)pad_browser_w, (i32)pad_output_w, pad_window_w, pad_window_h,
+	                        pad_window_x, pad_window_y, editor_minimap_show ? 1 : 0, pad_panels(), target, build_config, pad_config_notes);
 	buffer_t bytes = {.buffer = (u8 *)s, .length = string_length(s)};
 	iron_file_save_bytes(pad_config_path(), &bytes, 0);
 }
@@ -170,6 +173,8 @@ static void pad_load_config() {
 		return;
 	}
 	editor_minimap_show = true;
+	build_config        = 0;
+	pad_config_target   = "";
 	char *s             = string_alloc(blob->length + 1);
 	memcpy(s, blob->buffer, blob->length);
 	char *notes = s; // Free text after the settings lines
@@ -203,6 +208,18 @@ static void pad_load_config() {
 		build_show       = (panels & 4) != 0;
 		search_show      = (panels & 8) != 0 && !build_show; // One right panel at a time
 	}
+	if (lines->length > 10) {
+		pad_config_target = lines->buffer[10];
+		if (pad_project_dir != NULL && pad_config_target[0] != '\0') {
+			build_set_target(pad_config_target);
+		}
+	}
+	if (lines->length > 11 && string_equals(lines->buffer[11], "1")) {
+		build_config = 1;
+	}
+	if (build_hwnd != NULL) {
+		build_hwnd->redraws = 2;
+	}
 	if (pad_config_dir[0] == '\0') {
 		pad_config_dir = NULL;
 	}
@@ -224,8 +241,13 @@ static void pad_restore_project() {
 	if (pad_config_dir == NULL || !iron_is_directory(pad_config_dir)) {
 		return;
 	}
-	char *file = pad_config_file;
+	char *file   = pad_config_file;
+	char *target = pad_config_target;
 	pad_open_project(pad_config_dir);
+	if (target != NULL && target[0] != '\0') {
+		build_set_target(target);
+		pad_save_config();
+	}
 	if (file[0] != '\0' && iron_file_exists(file)) {
 		editor_open(file);
 	}
@@ -281,9 +303,10 @@ static void pad_close_project() {
 	if (pad_project_dir == NULL) {
 		return;
 	}
-	pad_project_dir = NULL;
-	pad_config_dir  = NULL; // Not restored on the next start
-	pad_config_file = "";
+	pad_project_dir   = NULL;
+	pad_config_dir    = NULL; // Not restored on the next start
+	pad_config_file   = "";
+	pad_config_target = "";
 	editor_close_all();
 	browser_root   = NULL;
 	search_results = any_array_create(0);

@@ -7,8 +7,9 @@
 #define BUILD_LOG_MAX  (64 * 1024)
 #define BUILD_LINE_MAX 256 // Longer lines are trimmed
 
-ui_window_t *build_hwnd = NULL;
-bool         build_show = false;
+ui_window_t *build_hwnd   = NULL;
+bool         build_show   = false;
+i32          build_config = 0; // Debug or release
 
 static iron_thread_t   build_thread;
 static iron_mutex_t    build_mutex;
@@ -22,7 +23,6 @@ static i32             build_log_len = 0;
 static char            build_log_view[BUILD_LOG_MAX];
 static bool            build_follow      = true;  // Scroll with the output
 static bool            build_filter      = false; // Show error lines only
-static i32             build_config      = 0;     // Debug or release
 static string_array_t *build_targets     = NULL;  // Subprojects with project.c when a repository root is opened
 static i32             build_target      = 0;
 static char           *build_targets_dir = NULL;
@@ -138,16 +138,33 @@ void build_refresh_targets() {
 			}
 			string_array_push(build_targets, string_copy(name));
 		}
-		i32 idx = prev != NULL ? string_array_index_of(build_targets, prev) : -1;
-		if (idx < 0) {
-			idx = string_array_index_of(build_targets, "paint");
-		}
+		i32 idx      = prev != NULL ? string_array_index_of(build_targets, prev) : -1;
 		build_target = idx >= 0 ? idx : 0;
 	}
 	free(prev);
 	if (build_hwnd != NULL) {
 		build_hwnd->redraws = 2;
 	}
+}
+
+void build_set_target(char *name) {
+	if (build_targets == NULL || name == NULL || name[0] == '\0') {
+		return;
+	}
+	i32 idx = string_array_index_of(build_targets, name);
+	if (idx >= 0) {
+		build_target = idx;
+		if (build_hwnd != NULL) {
+			build_hwnd->redraws = 2;
+		}
+	}
+}
+
+char *build_target_name() {
+	if (build_targets != NULL && build_target >= 0 && build_target < (i32)build_targets->length) {
+		return build_targets->buffer[build_target];
+	}
+	return "";
 }
 
 // Folder with the project.c to build
@@ -338,13 +355,17 @@ void build_render(i32 x, i32 y, i32 w, i32 h) {
 	ui_row(show_targets ? row_ratios_targets : row_ratios);
 	ui_text("", UI_ALIGN_LEFT, 0x00000000);
 	if (show_targets) {
+		i32 prev_target = build_target;
 		ui_combo(&build_target, build_targets, "", false, UI_ALIGN_LEFT, false);
+		if (build_target != prev_target) {
+			pad_save_config();
+		}
 	}
-	static i32 last_config = 0;
+	i32 prev_config = build_config;
 	ui_combo(&build_config, configs, "", false, UI_ALIGN_LEFT, false);
-	if (build_config != last_config) {
-		last_config = build_config;
+	if (build_config != prev_config) {
 		build_clean();
+		pad_save_config();
 	}
 	i32 _BUTTON_COL = g_theme->BUTTON_COL;
 	if (build_filter) {
