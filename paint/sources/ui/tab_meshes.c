@@ -1464,31 +1464,37 @@ static char *tab_meshes_mesh_info(mesh_object_t *o, i32 i) {
 	return string_tmp("%s@%s", o->base->name, g_project->_->paint_objects->buffer[owner]->base->name);
 }
 
-void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
+static bool tab_meshes_is_compact() {
+	return g_ui->_window_w > 500 * UI_SCALE();
+}
+
+void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 	i32 step   = g_theme->ELEMENT_H;
-	f32 center = (step / 2.0) * UI_SCALE();
+	i32 row_h  = compact ? step : step * 2;
+	f32 center = compact ? 0.0 : (step / 2.0) * UI_SCALE();
 	f32 uiw    = g_ui->_w;
 	f32 uix    = g_ui->_x;
 	f32 uiy    = g_ui->_y;
 
 	if (base_is_dragging && base_drag_material != NULL && context_in_meshes() && mouse_x < g_ui->_window_x + uix + uiw) {
 		f32 absy = g_ui->_window_y + g_ui->_y;
-		if (mouse_y > absy && mouse_y < absy + step * 2) {
+		if (mouse_y >= absy && mouse_y < absy + row_h * UI_SCALE()) {
 			tab_meshes_material_drop_index = i;
-			ui_rect_round(1, 0, g_ui->_w / (float)UI_SCALE() - 2, step * 2, g_theme->HIGHLIGHT_COL, 2);
+			ui_rect_round(1, 0, g_ui->_w / (float)UI_SCALE() - 2, row_h, g_theme->HIGHLIGHT_COL, 2);
 		}
 	}
 
 	// Highlight drag destination
 	if (base_is_dragging && base_drag_mesh != NULL && context_in_meshes() && mouse_x < g_ui->_window_x + uix + uiw) {
 		f32 absy   = g_ui->_window_y + g_ui->_y;
-		f32 checkw = (uiw / 100.0 * 8) / (float)UI_SCALE();
+		f32 half_h = (row_h / 2.0) * UI_SCALE();
+		f32 checkw = compact ? 26.0 : (uiw / 100.0 * 8) / (float)UI_SCALE();
 		f32 w      = (uiw / (float)UI_SCALE() - 2) - checkw;
-		if (mouse_y > absy + step && mouse_y < absy + step * 3) {
+		if (mouse_y > absy + half_h && mouse_y < absy + half_h * 3) {
 			g_context->drag_dest = i + 1; // Insert after this slot
-			ui_fill(checkw, step * 2, w, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
+			ui_fill(checkw, row_h, w, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
 		}
-		else if (i == 0 && mouse_y < absy + step) {
+		else if (i == 0 && mouse_y < absy + half_h) {
 			g_context->drag_dest = 0; // Insert before the first slot
 			ui_fill(checkw, 0, w, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
 		}
@@ -1503,26 +1509,28 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 	ui_row(row);
 	gpu_texture_t *icons = resource_get("icons.k");
 	rect_t        *r     = resource_tile18(icons, o->base->visible ? ICON18_EYE_ON : ICON18_EYE_OFF);
+	f32            eye_h = 18 * UI_SCALE();
 	g_ui->_x             = uix + 4;
-	g_ui->_y             = uiy + 3 + center;
+	g_ui->_y             = compact ? uiy + (UI_ELEMENT_H() - eye_h) / 2.0 : uiy + 3 + center;
 	i32 col              = g_theme->HOVER_COL + 0x00282828;
-	if (ui_sub_image(icons, col, 18 * UI_SCALE(), r->x, r->y, r->w, r->h) == UI_STATE_RELEASED) {
+	if (ui_sub_image(icons, col, eye_h, r->x, r->y, r->w, r->h) == UI_STATE_RELEASED) {
 		tab_meshes_toggle_visible(o);
 	}
 
 	// Nested offset
-	i32 depth = tab_meshes_depth(o);
-	f32 offx  = depth * 14 * UI_SCALE();
+	i32 depth    = tab_meshes_depth(o);
+	f32 offx     = depth * 14 * UI_SCALE();
+	f32 row_left = compact ? uix + 26 * UI_SCALE() : uix + uiw * 0.08;
 
 	// Mesh icon
-	i32 icon_h = (UI_ELEMENT_H() - 3) * 2;
-	g_ui->_x   = uix + uiw * 0.08 + offx;
+	i32 icon_h = compact ? math_floor(UI_ELEMENT_H() - 4 * UI_SCALE()) : (UI_ELEMENT_H() - 3) * 2;
+	g_ui->_x   = row_left + offx;
 	for (i32 d = 0; d < depth; ++d) {
 		g_ui->_x += (icon_h - icon_h * 0.9) / 2.0;
 		icon_h *= 0.9;
 	}
-	g_ui->_y = uiy + 3;
-	g_ui->_w = math_max(uiw * 0.16, icon_h);
+	g_ui->_y = compact ? uiy + (UI_ELEMENT_H() - icon_h) / 2.0 : uiy + 3;
+	g_ui->_w = compact ? icon_h : math_max(uiw * 0.16, icon_h);
 
 	char          *uid_key = i32_to_string(o->base->uid);
 	gpu_texture_t *preview = tab_meshes_preview_map != NULL ? any_map_get(tab_meshes_preview_map, uid_key) : NULL;
@@ -1544,13 +1552,14 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 	// Material override
 	bool has_children = tab_meshes_has_children(o);
 	i32  override_idx = tab_meshes_get_linked_override(o);
-	f32  right_edge   = has_children ? uix + uiw * 0.90 : uix + uiw;
+	f32  arrow_w      = compact ? 24 * UI_SCALE() : uiw * 0.10;
+	f32  right_edge   = has_children ? uix + uiw - arrow_w : uix + uiw;
 	f32  name_right   = right_edge;
 	if (override_idx >= 0 && override_idx < g_project->_->materials->length) {
 		slot_material_t *slot  = g_project->_->materials->buffer[override_idx];
-		i32              mat_h = icon_h * 0.9;
+		i32              mat_h = compact ? icon_h : icon_h * 0.9;
 		g_ui->_x               = right_edge - mat_h - 10 * UI_SCALE();
-		g_ui->_y               = uiy + 5;
+		g_ui->_y               = compact ? uiy + (UI_ELEMENT_H() - mat_h) / 2.0 : uiy + 5;
 		g_ui->_w               = mat_h;
 		name_right -= mat_h + 8 * UI_SCALE();
 		gpu_texture_t *micon = slot->preview_ready ? slot->image_icon : NULL;
@@ -1563,7 +1572,7 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 	}
 
 	// Mesh name
-	f32 name_x = math_max(uix + uiw * 0.25 + offx, uix + uiw * 0.08 + offx + icon_h + 4 * UI_SCALE());
+	f32 name_x = compact ? row_left + offx + icon_h + 6 * UI_SCALE() : math_max(uix + uiw * 0.25 + offx, row_left + offx + icon_h + 4 * UI_SCALE());
 	g_ui->_x   = name_x;
 	g_ui->_y   = uiy + center;
 	g_ui->_w   = name_right - name_x;
@@ -1586,10 +1595,9 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 		ui_text(o->base->name, UI_ALIGN_LEFT, 0x00000000);
 
 		// Row interaction
-		f32  row_left = uix + uiw * 0.08;
-		bool hovered  = g_ui->enabled && g_ui->input_enabled && g_ui->input_x > g_ui->_window_x + row_left && g_ui->input_x < g_ui->_window_x + uix + uiw &&
-		                g_ui->input_y > g_ui->_window_y + uiy && g_ui->input_y < g_ui->_window_y + uiy + step * 2 * UI_SCALE() &&
-		                g_ui->input_y > g_ui->_window_y + g_ui->window_header_h;
+		bool hovered = g_ui->enabled && g_ui->input_enabled && g_ui->input_x > g_ui->_window_x + row_left && g_ui->input_x < g_ui->_window_x + uix + uiw &&
+		               g_ui->input_y > g_ui->_window_y + uiy && g_ui->input_y < g_ui->_window_y + uiy + row_h * UI_SCALE() &&
+		               g_ui->input_y > g_ui->_window_y + g_ui->window_header_h;
 		if (hovered) {
 			ui_tooltip(tab_meshes_mesh_info(o, i));
 			if (g_ui->input_started || g_ui->input_released_r) {
@@ -1652,16 +1660,16 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 
 	// Panel
 	if (has_children) {
-		g_ui->_x      = uix + uiw * 0.90;
+		g_ui->_x      = uix + uiw - arrow_w;
 		g_ui->_y      = uiy + center;
-		g_ui->_w      = uiw * 0.10;
+		g_ui->_w      = arrow_w;
 		bool expanded = !tab_meshes_is_collapsed(o);
 		ui_panel(&expanded, "", false, false, true);
 		tab_meshes_set_collapsed(o, !expanded);
 	}
 
 	g_ui->_x = uix;
-	g_ui->_y = uiy + step * 2 * UI_SCALE();
+	g_ui->_y = uiy + row_h * UI_SCALE();
 	g_ui->_w = uiw;
 
 	// Separator line
@@ -1669,12 +1677,12 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i) {
 
 	// Highlight selected
 	if (g_context->paint_object == o || tab_meshes_is_selected(o)) {
-		ui_rect_round(1, -step * 2 - 1, g_ui->_w / (float)UI_SCALE() - 2, step * 2 + 1, g_theme->HIGHLIGHT_COL, 2);
+		ui_rect_round(1, -row_h - 1, g_ui->_w / (float)UI_SCALE() - 2, row_h + 1, g_theme->HIGHLIGHT_COL, 2);
 	}
 }
 
-void tab_meshes_highlight_odd_lines() {
-	i32 step   = g_theme->ELEMENT_H * 2;
+void tab_meshes_highlight_odd_lines(bool compact) {
+	i32 step   = compact ? g_theme->ELEMENT_H : g_theme->ELEMENT_H * 2;
 	i32 full_h = g_ui->_window_h - g_ui->current_window->scroll_offset;
 	for (i32 i = 0; i < math_floor(full_h / (float)step); ++i) {
 		if (i % 2 == 0) {
@@ -1683,14 +1691,14 @@ void tab_meshes_highlight_odd_lines() {
 	}
 }
 
-static void tab_meshes_scroll_to_slot(i32 index) {
+static void tab_meshes_scroll_to_slot(i32 index, bool compact) {
 	i32 row = 0;
 	for (i32 i = 0; i < index; ++i) {
 		if (!tab_meshes_slot_hidden(g_project->_->paint_objects->buffer[i])) {
 			++row;
 		}
 	}
-	f32 slot_h = g_theme->ELEMENT_H * 2 * UI_SCALE();
+	f32 slot_h = (compact ? g_theme->ELEMENT_H : g_theme->ELEMENT_H * 2) * UI_SCALE();
 	f32 top    = g_ui->window_header_h + g_ui->current_window->scroll_offset + 2 + row * slot_h;
 	if (top < g_ui->window_header_h) {
 		g_ui->current_window->scroll_offset += g_ui->window_header_h - top;
@@ -1771,7 +1779,8 @@ void tab_meshes_draw(i32 *htab) {
 		g_ui->_y += 2;
 
 		ui_node_params_begin_columns(CANVAS_TYPE_MESH, &g_config->mesh_params);
-		tab_meshes_highlight_odd_lines();
+		bool compact = tab_meshes_is_compact();
+		tab_meshes_highlight_odd_lines(compact);
 
 		tab_meshes_material_drop_index = -1;
 
@@ -1790,7 +1799,7 @@ void tab_meshes_draw(i32 *htab) {
 			tab_meshes_mesh_name      = string_copy(sel->base->name);
 			tab_meshes_mesh_name_prev = tab_meshes_mesh_name;
 			ui_start_text_edit(&tab_meshes_mesh_name, UI_ALIGN_LEFT);
-			tab_meshes_scroll_to_slot(array_index_of(g_project->_->paint_objects, sel));
+			tab_meshes_scroll_to_slot(array_index_of(g_project->_->paint_objects, sel), compact);
 		}
 
 		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
@@ -1798,13 +1807,13 @@ void tab_meshes_draw(i32 *htab) {
 			if (tab_meshes_slot_hidden(o)) {
 				continue;
 			}
-			tab_meshes_draw_mesh_slot(o, i);
+			tab_meshes_draw_mesh_slot(o, i, compact);
 		}
 
 		if (tab_meshes_reveal_pending != NULL) {
 			i32 i = array_index_of(g_project->_->paint_objects, tab_meshes_reveal_pending);
 			if (i >= 0 && !tab_meshes_slot_hidden(tab_meshes_reveal_pending)) {
-				tab_meshes_scroll_to_slot(i);
+				tab_meshes_scroll_to_slot(i, compact);
 				ui_dock_redraw(TAB_AREA_SIDEBAR0);
 			}
 			tab_meshes_reveal_pending = NULL;
@@ -1821,7 +1830,7 @@ void tab_meshes_draw(i32 *htab) {
 				g_context->paint_object   = candidate;
 				ui_header_handle->redraws = 2;
 				ui_dock_redraw(TAB_AREA_SIDEBAR0);
-				tab_meshes_scroll_to_slot(i);
+				tab_meshes_scroll_to_slot(i, compact);
 				break;
 			}
 		}

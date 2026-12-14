@@ -80,9 +80,9 @@ void tab_layers_handle_layer_icon_state(slot_layer_t *l, i32 i, ui_state_t state
 	}
 }
 
-ui_state_t tab_layers_draw_layer_icon(slot_layer_t *l, i32 i, f32 uix, f32 uiy, bool mini) {
+ui_state_t tab_layers_draw_layer_icon(slot_layer_t *l, i32 i, f32 uix, f32 uiy, bool mini, bool compact) {
 	gpu_texture_t *icons  = resource_get("icons.k");
-	i32            icon_h = (UI_ELEMENT_H() - (mini ? 2 : 3)) * 2;
+	i32            icon_h = compact ? math_floor(UI_ELEMENT_H() - 4 * UI_SCALE()) : (UI_ELEMENT_H() - (mini ? 2 : 3)) * 2;
 
 	if (mini && UI_SCALE() > 1) {
 		g_ui->_x -= 1 * UI_SCALE();
@@ -156,7 +156,7 @@ ui_state_t tab_layers_draw_layer_icon(slot_layer_t *l, i32 i, f32 uix, f32 uiy, 
 void tab_layers_draw_layer_slot_mini(slot_layer_t *l, i32 i) {
 	f32        uix   = g_ui->_x;
 	f32        uiy   = g_ui->_y;
-	ui_state_t state = tab_layers_draw_layer_icon(l, i, uix, uiy, true);
+	ui_state_t state = tab_layers_draw_layer_icon(l, i, uix, uiy, true, false);
 	tab_layers_handle_layer_icon_state(l, i, state, uix, uiy);
 	g_ui->_x = uix;
 	g_ui->_y = uiy + g_theme->ELEMENT_H * 2 * UI_SCALE();
@@ -332,9 +332,14 @@ bool tab_layers_has_children(slot_layer_t *l) {
 	       (slot_layer_is_layer(l) && slot_layer_get_filters(l, false));
 }
 
-void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i) {
+static bool tab_layers_is_compact() {
+	return g_ui->_window_w > 500 * UI_SCALE();
+}
+
+void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i, bool compact) {
 	i32 step   = g_theme->ELEMENT_H;
-	f32 center = (step / 2.0) * UI_SCALE();
+	i32 row_h  = compact ? step : step * 2;
+	f32 center = compact ? 0.0 : (step / 2.0) * UI_SCALE();
 	f32 uiw    = g_ui->_w;
 	f32 uix    = g_ui->_x;
 	f32 uiy    = g_ui->_y;
@@ -350,12 +355,12 @@ void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i) {
 	f32 eye_x    = uix + 4;
 	f32 eye_w    = 18 * UI_SCALE();
 	f32 indent_x = eye_x + eye_w + 4 * UI_SCALE();
-	i32 icon_h   = (UI_ELEMENT_H() - 3) * 2;
+	i32 icon_h   = compact ? math_floor(UI_ELEMENT_H() - 4 * UI_SCALE()) : (UI_ELEMENT_H() - 3) * 2;
 	f32 icon_x   = indent_x + depth * 14 * UI_SCALE();
 	f32 name_x   = icon_x + icon_h + 8 * UI_SCALE();
 	f32 arrow_w  = 24 * UI_SCALE();
 	f32 arrow_x  = uix + uiw - arrow_w;
-	f32 combo_w  = uiw * 0.30;
+	f32 combo_w  = compact ? math_min(uiw * 0.30, 120 * UI_SCALE()) : uiw * 0.30;
 	f32 combo_x  = arrow_x - combo_w;
 	f32 name_end = has_combos ? combo_x : arrow_x;
 
@@ -369,21 +374,21 @@ void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i) {
 	gpu_texture_t *icons = resource_get("icons.k");
 	rect_t        *r     = resource_tile18(icons, l->visible ? ICON18_EYE_ON : ICON18_EYE_OFF);
 	g_ui->_x             = eye_x;
-	g_ui->_y             = uiy + 3 + center;
+	g_ui->_y             = compact ? uiy + (UI_ELEMENT_H() - eye_w) / 2.0 : uiy + 3 + center;
 	g_ui->_w             = eye_w;
 	i32 col              = g_theme->HOVER_COL + 0x00282828;
 	if (l->parent != NULL && !slot_layer_is_visible(l->parent)) {
 		col -= 0x99000000;
 	}
-	if (ui_sub_image(icons, col, 18 * UI_SCALE(), r->x, r->y, r->w, r->h) == UI_STATE_RELEASED) {
+	if (ui_sub_image(icons, col, eye_w, r->x, r->y, r->w, r->h) == UI_STATE_RELEASED) {
 		tab_layers_layer_toggle_visible(l);
 	}
 
 	// Layer icon
 	g_ui->_x         = icon_x;
-	g_ui->_y         = uiy + 3;
+	g_ui->_y         = compact ? uiy + (UI_ELEMENT_H() - icon_h) / 2.0 : uiy + 3;
 	g_ui->_w         = icon_h;
-	ui_state_t state = tab_layers_draw_layer_icon(l, i, uix, uiy, false);
+	ui_state_t state = tab_layers_draw_layer_icon(l, i, uix, uiy, false, compact);
 	tab_layers_handle_layer_icon_state(l, i, state, uix, uiy);
 
 	// Draw layer name
@@ -412,8 +417,8 @@ void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i) {
 	}
 	else {
 		if (g_ui->enabled && g_ui->input_enabled && g_ui->combo_selected_id == 0 && g_ui->input_x > g_ui->_window_x + g_ui->_x &&
-		    g_ui->input_x < g_ui->_window_x + uiw && g_ui->input_y > g_ui->_window_y + g_ui->_y - center &&
-		    g_ui->input_y < g_ui->_window_y + g_ui->_y - center + (step * UI_SCALE()) * 2) {
+		    g_ui->input_x < g_ui->_window_x + uix + uiw && g_ui->input_y > g_ui->_window_y + uiy &&
+		    g_ui->input_y < g_ui->_window_y + uiy + row_h * UI_SCALE() && g_ui->input_y > g_ui->_window_y + g_ui->window_header_h) {
 			if (g_ui->input_started) {
 				context_set_layer(l);
 				tab_layers_set_drag_layer(g_context->layer, -(mouse_x - uix - g_ui->_window_x - 3), -(mouse_y - uiy - g_ui->_window_y + 1));
@@ -477,12 +482,12 @@ void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i) {
 	}
 
 	g_ui->_x = uix;
-	g_ui->_y = uiy + step * 2 * UI_SCALE();
+	g_ui->_y = uiy + row_h * UI_SCALE();
 	g_ui->_w = uiw;
 }
 
-void tab_layers_draw_layer_highlight(slot_layer_t *l, bool mini) {
-	i32 step = g_theme->ELEMENT_H;
+void tab_layers_draw_layer_highlight(slot_layer_t *l, bool mini, bool compact) {
+	i32 row_h = compact ? g_theme->ELEMENT_H : g_theme->ELEMENT_H * 2;
 
 	// Separator line
 	ui_fill(0, 0, (g_ui->_w / (float)UI_SCALE() - 2), 1 * UI_SCALE(), g_theme->SEPARATOR_COL);
@@ -490,10 +495,10 @@ void tab_layers_draw_layer_highlight(slot_layer_t *l, bool mini) {
 	// Highlight selected
 	if (g_context->layer == l) {
 		if (mini) {
-			ui_rect_round(1, -step * 2, g_ui->_w / (float)UI_SCALE() - 1, step * 2 + (mini ? -1 : 1), g_theme->HIGHLIGHT_COL, 3);
+			ui_rect_round(1, -row_h, g_ui->_w / (float)UI_SCALE() - 1, row_h - 1, g_theme->HIGHLIGHT_COL, 3);
 		}
 		else {
-			ui_rect_round(1, -step * 2 - 1, g_ui->_w / (float)UI_SCALE() - 2, step * 2 + (mini ? -2 : 1), g_theme->HIGHLIGHT_COL, 2);
+			ui_rect_round(1, -row_h - 1, g_ui->_w / (float)UI_SCALE() - 2, row_h + 1, g_theme->HIGHLIGHT_COL, 2);
 		}
 	}
 }
@@ -875,67 +880,71 @@ static bool tab_layers_slot_hidden(slot_layer_t *l) {
 	return false;
 }
 
-void tab_layers_draw_layer_slot(slot_layer_t *l, i32 i, bool mini) {
+void tab_layers_draw_layer_slot(slot_layer_t *l, i32 i, bool mini, bool compact) {
 	if (tab_layers_slot_hidden(l)) {
 		return;
 	}
 
 	i32 step   = g_theme->ELEMENT_H;
-	f32 checkw = (g_ui->_window_w / 100.0 * 8) / (float)UI_SCALE();
+	i32 row_h  = compact ? step : step * 2;
+	f32 half_h = (row_h / 2.0) * UI_SCALE();
+	f32 uiw    = g_ui->_w;
+	f32 checkw = compact ? 26.0 : (uiw / 100.0 * 8) / (float)UI_SCALE();
+	f32 linew  = (uiw / (float)UI_SCALE() - 2) - checkw;
 
 	// Highlight drag destination
 	f32 absy = g_ui->_window_y + g_ui->_y;
 	if (base_is_dragging && base_drag_layer != NULL && context_in_layers()) {
-		if (mouse_y > absy + step && mouse_y < absy + step * 3) {
+		if (mouse_y > absy + half_h && mouse_y < absy + half_h * 3) {
 			bool down            = array_index_of(g_project->_->layers, base_drag_layer) >= i;
 			g_context->drag_dest = down ? i : i - 1;
 			if (slot_layer_can_move(g_context->layer, g_context->drag_dest)) {
-				ui_fill(checkw, step * 2, (g_ui->_window_w / (float)UI_SCALE() - 2) - checkw, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
+				ui_fill(checkw, row_h, linew, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
 			}
 		}
-		else if (i == g_project->_->layers->length - 1 && mouse_y < absy + step) {
+		else if (i == g_project->_->layers->length - 1 && mouse_y < absy + half_h) {
 			g_context->drag_dest = g_project->_->layers->length - 1;
 			if (slot_layer_can_move(g_context->layer, g_context->drag_dest)) {
-				ui_fill(checkw, 0, (g_ui->_window_w / (float)UI_SCALE() - 2) - checkw, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
+				ui_fill(checkw, 0, linew, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
 			}
 		}
 	}
 	if (base_is_dragging && (base_drag_material != NULL || base_drag_swatch != NULL) && context_in_layers()) {
-		if (mouse_y > absy + step && mouse_y < absy + step * 3) {
+		if (mouse_y > absy + half_h && mouse_y < absy + half_h * 3) {
 			g_context->drag_dest = i;
 			if (tab_layers_can_drop_new_layer(i)) {
-				ui_fill(checkw, 2 * step, (g_ui->_window_w / (float)UI_SCALE() - 2) - checkw, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
+				ui_fill(checkw, row_h, linew, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
 			}
 		}
-		else if (i == g_project->_->layers->length - 1 && mouse_y < absy + step) {
+		else if (i == g_project->_->layers->length - 1 && mouse_y < absy + half_h) {
 			g_context->drag_dest = g_project->_->layers->length;
 			if (tab_layers_can_drop_new_layer(g_project->_->layers->length)) {
-				ui_fill(checkw, 0, (g_ui->_window_w / (float)UI_SCALE() - 2) - checkw, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
+				ui_fill(checkw, 0, linew, 2 * UI_SCALE(), g_theme->HIGHLIGHT_COL);
 			}
 		}
 	}
-	mini ? tab_layers_draw_layer_slot_mini(l, i) : tab_layers_draw_layer_slot_full(l, i);
+	mini ? tab_layers_draw_layer_slot_mini(l, i) : tab_layers_draw_layer_slot_full(l, i, compact);
 
-	tab_layers_draw_layer_highlight(l, mini);
+	tab_layers_draw_layer_highlight(l, mini, compact);
 
 	if (tab_layers_show_context_menu) {
 		tab_layers_draw_layer_context_menu(l, mini);
 	}
 }
 
-void tab_layers_draw_slots(bool mini) {
+void tab_layers_draw_slots(bool mini, bool compact) {
 	for (i32 i = 0; i < g_project->_->layers->length; ++i) {
 		if (i >= g_project->_->layers->length) {
 			break; // Layer was deleted
 		}
 		i32           j = g_project->_->layers->length - 1 - i;
 		slot_layer_t *l = g_project->_->layers->buffer[j];
-		tab_layers_draw_layer_slot(l, j, mini);
+		tab_layers_draw_layer_slot(l, j, mini, compact);
 	}
 }
 
-void tab_layers_highlight_odd_lines() {
-	i32 step   = g_theme->ELEMENT_H * 2;
+void tab_layers_highlight_odd_lines(bool compact) {
+	i32 step   = compact ? g_theme->ELEMENT_H : g_theme->ELEMENT_H * 2;
 	i32 full_h = g_ui->_window_h - g_ui->current_window->scroll_offset;
 	for (i32 i = 0; i < math_floor(full_h / (float)step); ++i) {
 		if (i % 2 == 0) {
@@ -1089,13 +1098,13 @@ void tab_layers_draw_mini(i32 *htab) {
 	i32 _ELEMENT_H     = g_theme->ELEMENT_H;
 	g_theme->ELEMENT_H = math_floor(ui_sidebar_w_mini / 2.0 / (float)UI_SCALE());
 
-	tab_layers_highlight_odd_lines();
-	tab_layers_draw_slots(true);
+	tab_layers_highlight_odd_lines(false);
+	tab_layers_draw_slots(true, false);
 
 	g_theme->ELEMENT_H = _ELEMENT_H;
 }
 
-static void tab_layers_scroll_to_layer(slot_layer_t *l) {
+static void tab_layers_scroll_to_layer(slot_layer_t *l, bool compact) {
 	i32 row = 0;
 	for (i32 i = g_project->_->layers->length - 1; i >= 0; --i) {
 		slot_layer_t *c = g_project->_->layers->buffer[i];
@@ -1109,7 +1118,7 @@ static void tab_layers_scroll_to_layer(slot_layer_t *l) {
 	}
 
 	// Scroll the row into view
-	f32 slot_h = g_theme->ELEMENT_H * 2 * UI_SCALE();
+	f32 slot_h = (compact ? g_theme->ELEMENT_H : g_theme->ELEMENT_H * 2) * UI_SCALE();
 	f32 top    = g_ui->window_header_h + g_ui->current_window->scroll_offset + 2 + row * slot_h;
 	if (top < g_ui->window_header_h) {
 		g_ui->current_window->scroll_offset += g_ui->window_header_h - top;
@@ -1261,6 +1270,8 @@ void tab_layers_draw_full(i32 *htab) {
 		ui_end_sticky();
 		g_ui->_y += 2;
 
+		bool compact = tab_layers_is_compact();
+
 		// F2 to rename the selected layer
 		slot_layer_t *sel = g_context->layer;
 		if (in_window && !g_ui->is_typing && g_ui->is_key_pressed && g_ui->key_code == KEY_CODE_F2 && sel != NULL && !tab_layers_slot_hidden(sel)) {
@@ -1269,11 +1280,11 @@ void tab_layers_draw_full(i32 *htab) {
 			tab_layers_layer_name_prev = string_copy(sel->name);
 			tab_layers_layer_name      = string_copy(sel->name);
 			ui_start_text_edit(&tab_layers_layer_name, UI_ALIGN_LEFT);
-			tab_layers_scroll_to_layer(sel);
+			tab_layers_scroll_to_layer(sel, compact);
 		}
 
-		tab_layers_highlight_odd_lines();
-		tab_layers_draw_slots(false);
+		tab_layers_highlight_odd_lines(compact);
+		tab_layers_draw_slots(false, compact);
 
 		if (in_window && !g_ui->is_typing) {
 			// Layer selection
@@ -1285,7 +1296,7 @@ void tab_layers_draw_full(i32 *htab) {
 						continue;
 					context_set_layer(candidate);
 					ui_dock_redraw(TAB_AREA_SIDEBAR0);
-					tab_layers_scroll_to_layer(candidate);
+					tab_layers_scroll_to_layer(candidate, compact);
 					break;
 				}
 			}
@@ -1297,7 +1308,7 @@ void tab_layers_draw_full(i32 *htab) {
 						continue;
 					context_set_layer(candidate);
 					ui_dock_redraw(TAB_AREA_SIDEBAR0);
-					tab_layers_scroll_to_layer(candidate);
+					tab_layers_scroll_to_layer(candidate, compact);
 					break;
 				}
 			}
