@@ -1290,7 +1290,25 @@ void minic_tcc_register_builtins(void) {
 	MINIC_MATH_API
 #undef X
 	for (int i = 0; i < (int)(sizeof(minic_api_entries) / sizeof(minic_api_entries[0])); ++i) {
-		minic_tcc_register(minic_api_entries[i].name, minic_api_entries[i].sig, minic_tcc_thunks[i]);
+		const char *name = minic_api_entries[i].name;
+		void       *fn   = minic_tcc_thunks[i];
+		if (strcmp(name, "sin") == 0)
+			fn = (void *)sinf;
+		else if (strcmp(name, "cos") == 0)
+			fn = (void *)cosf;
+		else if (strcmp(name, "sqrt") == 0)
+			fn = (void *)sqrtf;
+		else if (strcmp(name, "asin") == 0)
+			fn = (void *)asinf;
+		else if (strcmp(name, "acos") == 0)
+			fn = (void *)acosf;
+		else if (strcmp(name, "pow") == 0)
+			fn = (void *)powf;
+		else if (strcmp(name, "floor") == 0)
+			fn = (void *)floorf;
+		else if (strcmp(name, "fabs") == 0)
+			fn = (void *)fabsf;
+		minic_tcc_register(name, minic_api_entries[i].sig, fn);
 	}
 }
 
