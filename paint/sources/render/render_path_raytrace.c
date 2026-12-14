@@ -1003,12 +1003,32 @@ void render_path_raytrace_commands(bool use_live_layer) {
 		g_context->rtdirty = 0;
 	}
 
+	camera_object_t *cam = scene_camera;
+	transform_t     *ct  = cam->base->transform;
 	if (!render_path_raytrace_focus_lock && render_path_raytrace_frame == 0) {
 		render_path_raytrace_focus = render_path_base_pick_center_depth();
 	}
+	else if (render_path_raytrace_focus_lock && render_path_raytrace_focus_object != NULL) {
+		if (array_index_of(g_project->_->paint_objects, render_path_raytrace_focus_object) == -1) {
+			render_path_raytrace_focus_object = NULL;
+		}
+		else {
+			transform_t *ot = render_path_raytrace_focus_object->base->transform;
+			transform_update(ot);
+			vec4_t p     = (vec4_t){transform_world_x(ot), transform_world_y(ot), transform_world_z(ot), 0.0};
+			vec4_t eye   = (vec4_t){transform_world_x(ct), transform_world_y(ct), transform_world_z(ct), 0.0};
+			f32    d     = vec4_dot(vec4_sub(p, eye), camera_object_look_world(cam));
+			f32    focus = d > 0.0 ? d : 0.0;
+			if (render_path_raytrace_frame == 0) {
+				render_path_raytrace_focus = focus;
+			}
+			else if (math_abs(focus - render_path_raytrace_focus) > 1e-5) {
+				render_path_raytrace_focus = focus;
+				render_path_raytrace_frame = 0;
+			}
+		}
+	}
 
-	camera_object_t *cam                  = scene_camera;
-	transform_t     *ct                   = cam->base->transform;
 	render_path_raytrace_help_mat         = cam->v;
 	render_path_raytrace_help_mat         = mat4_mult_mat(render_path_raytrace_help_mat, cam->p);
 	render_path_raytrace_help_mat         = mat4_inv(render_path_raytrace_help_mat);

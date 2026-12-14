@@ -414,6 +414,7 @@ f32             render_path_raytrace_dof           = 0.0;
 f32             render_path_raytrace_focus         = 0.0; // Depth of field focus distance, 0 = no focus
 bool            render_path_raytrace_focus_lock    = false;
 bool            render_path_raytrace_focus_pick    = false;
+mesh_object_t  *render_path_raytrace_focus_object  = NULL;
 
 bool sculpt_push_undo       = false;
 i32  ui_statusbar_default_h = 33;
