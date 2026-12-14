@@ -333,7 +333,11 @@ bool tab_layers_has_children(slot_layer_t *l) {
 }
 
 static bool tab_layers_is_compact() {
-	return g_ui->_window_w > 500 * UI_SCALE();
+#ifdef IS_EDITOR
+	return true;
+#else
+	return false;
+#endif
 }
 
 void tab_layers_draw_layer_slot_full(slot_layer_t *l, i32 i, bool compact) {

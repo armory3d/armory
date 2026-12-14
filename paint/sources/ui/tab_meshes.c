@@ -1465,7 +1465,11 @@ static char *tab_meshes_mesh_info(mesh_object_t *o, i32 i) {
 }
 
 static bool tab_meshes_is_compact() {
-	return g_ui->_window_w > 500 * UI_SCALE();
+#ifdef IS_EDITOR
+	return true;
+#else
+	return false;
+#endif
 }
 
 void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
