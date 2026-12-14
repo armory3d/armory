@@ -373,6 +373,20 @@ static bool rig_apply_rig(rig_t *r) {
 		if (rig_of(o) != r) {
 			continue;
 		}
+		// Skip earlier objects sharing the same mesh_data on this rig, as a later visible one overwrites it
+		bool overwritten = false;
+		for (i32 k = i + 1; k < g_project->_->paint_objects->length; ++k) {
+			mesh_object_t *later = g_project->_->paint_objects->buffer[k];
+			if (later->data == o->data && later->base->visible &&
+			    (!scene_camera->data->frustum_culling || !later->culled || g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE || base_is_split()) &&
+			    rig_of(later) == r) {
+				overwritten = true;
+				break;
+			}
+		}
+		if (overwritten) {
+			continue;
+		}
 		rig_blob_view_t v;
 		rig_blob_view(o->data->_->skin_blob, &v);
 		if ((i32)v.h->joint_count != (r->nbones > 0 ? r->nbones : 1)) {
@@ -392,9 +406,19 @@ static bool rig_apply_rig(rig_t *r) {
 			rig_mul(winv, m, m);
 			rig_mul(m, w, &v.mats[j * 12]);
 		}
+		f32 scale_before       = o->data->scale_pos;
 		o->data->_->skin_frame = -1;
 		if (project_reskin_object(o, 0)) {
 			any = true;
+			if (o->data->scale_pos != scale_before) {
+				for (i32 k = 0; k < i; ++k) {
+					mesh_object_t *prev = g_project->_->paint_objects->buffer[k];
+					if (prev->data == o->data) {
+						prev->base->transform->scale_world = o->data->scale_pos;
+						transform_build_matrix(prev->base->transform);
+					}
+				}
+			}
 		}
 	}
 	return any;
