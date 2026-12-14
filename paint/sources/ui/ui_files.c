@@ -430,7 +430,7 @@ char *ui_files_file_browser(char **path, bool drag_files, char *search, bool ref
 					}
 
 					if (is_blob) {
-						free(raw);
+						armpack_free(raw);
 					}
 					iron_delete_blob(buffer);
 

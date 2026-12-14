@@ -1200,11 +1200,16 @@ void rig_reset() {
 	for (i32 i = 0; i < rig_nrigs; ++i) {
 		rig_free(rig_list[i]);
 	}
+	for (i32 i = 0; i < rig_nowned; ++i) {
+		buffer_t *b = (buffer_t *)rig_owned[i];
+		free(b->buffer);
+		free(b);
+	}
 	rig_nrigs         = 0;
 	rig_next_id       = 1;
 	rig_active_       = -1;
 	rig_selected_bone = -1;
-	rig_nowned        = 0; // Blobs of the old project belong to it now
+	rig_nowned        = 0;
 }
 
 // Reads the rigs from project->rigs

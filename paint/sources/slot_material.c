@@ -61,7 +61,7 @@ slot_material_t *slot_material_create(shader_data_t *m, ui_node_canvas_t *c) {
 		}
 		ui_node_canvas_t *decoded = armpack_decode(slot_material_default_canvas);
 		raw->canvas               = ops_clone_canvas(decoded);
-		free(decoded);
+		armpack_free(decoded);
 		i32 id            = (raw->id + 1);
 		raw->canvas->name = string("Material %d", id);
 	}

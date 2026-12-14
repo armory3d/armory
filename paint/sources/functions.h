@@ -532,8 +532,11 @@ void                   logic_node_input_set(logic_node_input_t *self, f32_array_
 void                   import_arm_run_project(char *path);
 void                   import_arm_run_material(char *path);
 void                   import_arm_run_mesh_append(char *path);
-project_t             *import_arm_decode_project(buffer_t *b);
-void                   import_arm_append(project_t *project, char *path, i32_array_t *mesh_selected, i32_array_t *material_selected);
+project_t             *import_arm_decode_project(buffer_t *b, void **out_blob);
+void                   import_arm_free_decoded(project_t *project, void *blob);
+bool                   import_arm_has_project_blob(void);
+void                   import_arm_free_blobs(void);
+void                   import_arm_append(project_t *project, void *blob, char *path, i32_array_t *mesh_selected, i32_array_t *material_selected);
 bool                   import_arm_object_name_exists(char *name);
 i32                    import_arm_material_name_index(char *name);
 void                   import_arm_run_brush(char *path);
@@ -1273,6 +1276,9 @@ void                      env_add_disc(f32 dx, f32 dy, f32 dz, f32 deg, f32 irra
 void                      env_write(char *path);
 u32                       ops_skin_size(u32 vc, u32 ic, u32 jc, u32 fc, u32 name_len);
 bool                      ops_skin_view(buffer_t *blob, ops_skin_view_t *v);
+bool                      ops_skin_blob_is_link(buffer_t *blob, u32 *out_source);
+buffer_t                 *ops_skin_blob_make_link(u32 source);
+bool                      ops_skin_blob_same(buffer_t *a, buffer_t *b);
 i32                       ops_skin_frame_count(buffer_t *blob);
 i32                       ops_skin_find_bone(buffer_t *blob, char *name);
 bool                      ops_skin_apply_posed(buffer_t *blob, i32 frame, skin_bone_rot_t *rots, i32 rot_count, i16_array_t *posa, i16_array_t *nora, f32 *scale_pos);

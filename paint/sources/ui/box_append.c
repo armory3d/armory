@@ -3,6 +3,7 @@
 
 char        *box_append_path              = NULL;
 project_t   *box_append_project           = NULL;
+void        *box_append_blob              = NULL;
 i32_array_t *box_append_mesh_selected     = NULL;
 i32_array_t *box_append_material_selected = NULL;
 
@@ -84,8 +85,12 @@ void box_append_on_hide() {
 	if (box_append_path != NULL) {
 		data_delete_blob(box_append_path);
 	}
+	if (box_append_project != NULL) {
+		import_arm_free_decoded(box_append_project, box_append_blob);
+	}
 	box_append_path              = NULL;
 	box_append_project           = NULL;
+	box_append_blob              = NULL;
 	box_append_mesh_selected     = NULL;
 	box_append_material_selected = NULL;
 }
@@ -141,15 +146,17 @@ void box_append_draw() {
 	g_ui->enabled = has_sel;
 	if ((ui_icon_button(tr("Append"), ICON_CHECK, UI_ALIGN_CENTER) || g_ui->is_return_down) && has_sel) {
 		project_t   *project           = box_append_project;
+		void        *blob              = box_append_blob;
 		char        *path              = box_append_path;
 		i32_array_t *mesh_selected     = box_append_mesh_selected;
 		i32_array_t *material_selected = box_append_material_selected;
 		box_append_path                = NULL;
 		box_append_project             = NULL;
+		box_append_blob                = NULL;
 		box_append_mesh_selected       = NULL;
 		box_append_material_selected   = NULL;
 		ui_box_hide_internal();
-		import_arm_append(project, path, mesh_selected, material_selected);
+		import_arm_append(project, blob, path, mesh_selected, material_selected);
 	}
 	g_ui->enabled = true;
 }
@@ -178,7 +185,8 @@ void box_append_show(char *path) {
 	else {
 		b = data_get_blob(path);
 	}
-	box_append_project = b != NULL ? import_arm_decode_project(b) : NULL;
+	box_append_blob    = NULL;
+	box_append_project = b != NULL ? import_arm_decode_project(b, &box_append_blob) : NULL;
 	if (mapped) {
 		iron_file_unmap(b);
 	}

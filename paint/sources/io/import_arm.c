@@ -1,7 +1,45 @@
 
 #include "../global.h"
 
-static u64 import_arm_progress_unpacked = 0;
+static u64          import_arm_progress_unpacked = 0;
+static void        *import_arm_project_blob      = NULL;
+static any_array_t *import_arm_extra_blobs       = NULL;
+
+bool import_arm_has_project_blob(void) {
+	return import_arm_project_blob != NULL;
+}
+
+static void import_arm_track_extra_blob(void *blob) {
+	if (blob == NULL) {
+		return;
+	}
+	if (import_arm_extra_blobs == NULL) {
+		import_arm_extra_blobs = any_array_create(0);
+	}
+	any_array_push(import_arm_extra_blobs, blob);
+}
+
+void import_arm_free_blobs(void) {
+	if (import_arm_project_blob != NULL) {
+		armpack_free(import_arm_project_blob);
+		import_arm_project_blob = NULL;
+	}
+	if (import_arm_extra_blobs != NULL) {
+		for (i32 i = 0; i < import_arm_extra_blobs->length; ++i) {
+			armpack_free(import_arm_extra_blobs->buffer[i]);
+		}
+		import_arm_extra_blobs->length = 0;
+	}
+}
+
+void import_arm_free_decoded(project_t *project, void *blob) {
+	if (blob != NULL) {
+		if (project != NULL && (void *)project != blob) {
+			free(project);
+		}
+		armpack_free(blob);
+	}
+}
 
 static buffer_t *import_arm_open_blob(char *path, bool *mapped) {
 	*mapped = false;
@@ -43,7 +81,19 @@ static buffer_t *import_arm_get_mesh_skin(project_t *project, i32 i) {
 		return NULL;
 	}
 	buffer_t *blob = project->mesh_skins->buffer[i];
-	return (blob != NULL && blob->length > 0) ? blob : NULL; // Empty buffer = no skin
+	if (blob == NULL || blob->length == 0) {
+		return NULL; // Empty buffer = no skin
+	}
+	u32 src;
+	if (ops_skin_blob_is_link(blob, &src)) {
+		if (src < (u32)project->mesh_skins->length && (i32)src != i) {
+			buffer_t *target = project->mesh_skins->buffer[src];
+			u32       dummy;
+			return (target != NULL && target->length > 0 && !ops_skin_blob_is_link(target, &dummy)) ? target : NULL;
+		}
+		return NULL;
+	}
+	return blob;
 }
 
 static mesh_data_t_array_t *import_arm_get_mesh_datas(project_t *project, string_array_t *mesh_names) {
@@ -101,17 +151,27 @@ void import_arm_run_mesh(project_t *raw) {
 	history_reset();
 }
 
-project_t *import_arm_decode_project(buffer_t *b) {
+project_t *import_arm_decode_project(buffer_t *b, void **out_blob) {
+	if (out_blob != NULL) {
+		*out_blob = NULL;
+	}
 	if (!import_arm_has_version(b)) { // Mesh only
 		scene_t   *scene = armpack_decode(b);
 		project_t *proj  = calloc(1, sizeof(project_t));
 		proj->mesh_datas = scene->mesh_datas;
+		if (out_blob != NULL) {
+			*out_blob = scene;
+		}
 		return proj;
 	}
 	if (import_arm_is_old(b)) {
 		return import_arm_from_old(b);
 	}
-	return armpack_decode(b);
+	project_t *proj = armpack_decode(b);
+	if (out_blob != NULL) {
+		*out_blob = proj;
+	}
+	return proj;
 }
 
 static bool import_arm_is_selected(i32_array_t *selected, i32 i) {
@@ -899,9 +959,9 @@ static void import_arm_import_materials(project_t *project, char *path, i32_arra
 	}
 }
 
-static void import_arm_run_mesh_append_from_project(project_t *project, char *path, i32_array_t *selected, i32_array_t *src_to_dest_mat) {
+static bool import_arm_run_mesh_append_from_project(project_t *project, char *path, i32_array_t *selected, i32_array_t *src_to_dest_mat) {
 	if (project->mesh_datas == NULL || project->mesh_datas->length == 0) {
-		return;
+		return false;
 	}
 
 	string_array_t        *mesh_names       = string_array_create(0);
@@ -955,7 +1015,7 @@ static void import_arm_run_mesh_append_from_project(project_t *project, char *pa
 	if (appended == 0) {
 		array_delete(src_to_dest_obj);
 		array_delete(appended_objects);
-		return;
+		return false;
 	}
 
 	if (project->mesh_nodes != NULL && project->mesh_nodes_objects != NULL) {
@@ -1036,6 +1096,7 @@ static void import_arm_run_mesh_append_from_project(project_t *project, char *pa
 	ops_uv_dilatemap_cached   = false;
 	g_context->ddirty          = 4;
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
+	return true;
 }
 
 void import_arm_run_mesh_append(char *path) {
@@ -1044,16 +1105,25 @@ void import_arm_run_mesh_append(char *path) {
 	if (b == NULL) {
 		return;
 	}
-	project_t *project = import_arm_decode_project(b);
+	void      *blob    = NULL;
+	project_t *project = import_arm_decode_project(b, &blob);
 	import_arm_close_blob(path, b, mapped);
-	import_arm_run_mesh_append_from_project(project, path, NULL, NULL);
+	if (import_arm_run_mesh_append_from_project(project, path, NULL, NULL)) {
+		import_arm_track_extra_blob(blob);
+		if (project != NULL && (void *)project != blob) {
+			free(project);
+		}
+	}
+	else {
+		import_arm_free_decoded(project, blob);
+	}
 }
 
 void import_arm_run_material_from_project(project_t *project, char *path) {
 	import_arm_import_materials(project, path, NULL, true);
 }
 
-void import_arm_append(project_t *project, char *path, i32_array_t *mesh_selected, i32_array_t *material_selected) {
+void import_arm_append(project_t *project, void *blob, char *path, i32_array_t *mesh_selected, i32_array_t *material_selected) {
 	i32_array_t *src_to_dest_mat = NULL;
 	i32          mat_base        = g_project->_->materials->length;
 
@@ -1083,11 +1153,21 @@ void import_arm_append(project_t *project, char *path, i32_array_t *mesh_selecte
 		array_delete(to_import);
 	}
 
+	bool kept_meshes = false;
 	if (project->mesh_datas != NULL && import_arm_has_selected(mesh_selected)) {
-		import_arm_run_mesh_append_from_project(project, path, mesh_selected, src_to_dest_mat);
+		kept_meshes = import_arm_run_mesh_append_from_project(project, path, mesh_selected, src_to_dest_mat);
 	}
 	if (src_to_dest_mat != NULL) {
 		array_delete(src_to_dest_mat);
+	}
+	if (kept_meshes) {
+		import_arm_track_extra_blob(blob);
+		if (project != NULL && (void *)project != blob) {
+			free(project);
+		}
+	}
+	else {
+		import_arm_free_decoded(project, blob);
 	}
 	data_delete_blob(path);
 }
@@ -1133,18 +1213,21 @@ void import_arm_run_project(char *path) {
 		return;
 	}
 	project_t *project;
+	void      *project_blob   = NULL;
 	bool       import_as_mesh = false;
 	if (!import_arm_has_version(b)) {
 		import_as_mesh      = true;
 		scene_t *scene_raw  = armpack_decode(b);
 		project             = calloc(1, sizeof(project_t));
 		project->mesh_datas = scene_raw->mesh_datas;
+		project_blob        = scene_raw;
 	}
 	else if (import_arm_is_old(b)) {
 		project = import_arm_from_old(b);
 	}
 	else {
-		project = armpack_decode(b);
+		project      = armpack_decode(b);
+		project_blob = project;
 	}
 	import_arm_close_blob(path, b, mapped);
 
@@ -1161,6 +1244,7 @@ void import_arm_run_project(char *path) {
 		else if (project->swatches != NULL) {
 			import_arm_run_swatches_from_project(project, path, false);
 		}
+		import_arm_free_decoded(project, project_blob);
 		return;
 	}
 
@@ -1179,6 +1263,11 @@ void import_arm_run_project(char *path) {
 	}
 	import_arm_progress_unpacked = 0;
 
+	void *old_project_blob  = NULL;
+	if (!import_as_mesh) {
+		old_project_blob        = import_arm_project_blob;
+		import_arm_project_blob = NULL;
+	}
 	project_new(import_as_mesh);
 	g_project->_->filepath = string_copy(path);
 	ui_files_filename      = string_copy(substring(path, string_last_index_of(path, PATH_SEP) + 1, string_last_index_of(path, ".")));
@@ -1191,6 +1280,8 @@ void import_arm_run_project(char *path) {
 	// Import as mesh instead
 	if (import_as_mesh) {
 		import_arm_run_mesh(project);
+		import_arm_track_extra_blob(project_blob);
+		free(project);
 		return;
 	}
 
@@ -1394,7 +1485,10 @@ void import_arm_run_project(char *path) {
 		slot_layer_t *l = g_project->_->layers->buffer[i];
 		slot_layer_unload(l);
 	}
-	g_project->_->layers                = any_array_create_from_raw((void *[]){}, 0);
+	armpack_free(old_project_blob);
+	import_arm_free_blobs();
+	import_arm_project_blob = project_blob;
+	g_project->_->layers    = any_array_create_from_raw((void *[]){}, 0);
 	i32                     layer_count = g_project->layer_datas->length;
 	import_arm_layer_job_t *layer_jobs  = calloc(layer_count > 0 ? layer_count * 4 : 1, sizeof(import_arm_layer_job_t));
 	i32                     job_count   = 0;
@@ -1572,6 +1666,18 @@ void import_arm_run_project(char *path) {
 		if (!is_group) {
 			l->fill_material = ld->fill_material > -1 ? g_project->_->materials->buffer[ld->fill_material] : NULL;
 			l->path_material = ld->path_material > -1 ? g_project->_->materials->buffer[ld->path_material] : NULL;
+			if (ld->texpaint != NULL && ((buffer_t *)ld->texpaint)->capacity > 0) {
+				array_free(ld->texpaint);
+			}
+			if (ld->texpaint_nor != NULL && ((buffer_t *)ld->texpaint_nor)->capacity > 0) {
+				array_free(ld->texpaint_nor);
+			}
+			if (ld->texpaint_pack != NULL && ((buffer_t *)ld->texpaint_pack)->capacity > 0) {
+				array_free(ld->texpaint_pack);
+			}
+			if (ld->texpaint_sculpt != NULL && ((buffer_t *)ld->texpaint_sculpt)->capacity > 0) {
+				array_free(ld->texpaint_sculpt);
+			}
 		}
 	}
 
@@ -1666,18 +1772,22 @@ void import_arm_run_material(char *path) {
 		return;
 	}
 	project_t *project;
+	void      *blob = NULL;
 	if (import_arm_is_old(b)) {
 		project = import_arm_from_old(b);
 	}
 	else {
 		project = armpack_decode(b);
+		blob    = project;
 	}
 	import_arm_close_blob(path, b, mapped);
 
 	if (project->version == NULL) {
+		armpack_free(blob);
 		return;
 	}
 	import_arm_run_material_from_project(project, path);
+	armpack_free(blob);
 }
 
 void import_arm_run_brush(char *path) {
@@ -1689,9 +1799,11 @@ void import_arm_run_brush(char *path) {
 	project_t *project = armpack_decode(b);
 	import_arm_close_blob(path, b, mapped);
 	if (project->version == NULL) {
+		armpack_free(project);
 		return;
 	}
 	import_arm_run_brush_from_project(project, path);
+	armpack_free(project);
 }
 
 void import_arm_run_brush_from_project(project_t *project, char *path) {
@@ -1741,9 +1853,11 @@ void import_arm_run_swatches(char *path, bool replace_existing) {
 	project_t *project = armpack_decode(b);
 	import_arm_close_blob(path, b, mapped);
 	if (project->version == NULL) {
+		armpack_free(project);
 		return;
 	}
 	import_arm_run_swatches_from_project(project, path, replace_existing);
+	armpack_free(project);
 }
 
 bool import_arm_has_version(buffer_t *b) {

@@ -14,6 +14,8 @@
 #define OPS_SKIN_VERSION 1
 #define OPS_SKIN_BONES   0x454e4f42 // "BONE"
 #define OPS_SKIN_NAMES   0x454d414e // "NAME"
+#define OPS_SKIN_LINK    0x4b4e494c // "LINK"
+#define OPS_SKIN_RIG     0x32474952 // "RIG2"
 
 static u32 ops_skin_pad4(u32 n) {
 	return (n + 3) & ~3u;
@@ -71,6 +73,47 @@ bool ops_skin_view(buffer_t *blob, ops_skin_view_t *v) {
 		}
 	}
 	return true;
+}
+
+bool ops_skin_blob_is_link(buffer_t *blob, u32 *out_source) {
+	if (blob == NULL || blob->length != 8 || *(u32 *)blob->buffer != OPS_SKIN_LINK) {
+		return false;
+	}
+	if (out_source != NULL) {
+		*out_source = ((u32 *)blob->buffer)[1];
+	}
+	return true;
+}
+
+buffer_t *ops_skin_blob_make_link(u32 source) {
+	buffer_t *b           = buffer_create(8);
+	((u32 *)b->buffer)[0] = OPS_SKIN_LINK;
+	((u32 *)b->buffer)[1] = source;
+	return b;
+}
+
+bool ops_skin_blob_same(buffer_t *a, buffer_t *b) {
+	if (a == b) {
+		return true;
+	}
+	if (a == NULL || b == NULL || a->length != b->length) {
+		return false;
+	}
+	if (a->length == 0) {
+		return true;
+	}
+	// Rig-bound blobs overwrite their single pose frame on evaluation; compare everything outside mats
+	ops_skin_view_t va, vb;
+	if (ops_skin_view(a, &va) && ops_skin_view(b, &vb) && va.h->frame_count == 1 && vb.h->frame_count == 1 && va.h->joint_count == vb.h->joint_count &&
+	    a->length >= 8 && *(u32 *)(a->buffer + a->length - 8) == OPS_SKIN_RIG && *(u32 *)(b->buffer + b->length - 8) == OPS_SKIN_RIG) {
+		size_t mats_off = (size_t)((u8 *)va.mats - a->buffer);
+		size_t mats_len = (size_t)va.h->joint_count * 12 * sizeof(f32);
+		if (mats_off == (size_t)((u8 *)vb.mats - b->buffer) && mats_off + mats_len <= a->length) {
+			return memcmp(a->buffer, b->buffer, mats_off) == 0 &&
+			       memcmp(a->buffer + mats_off + mats_len, b->buffer + mats_off + mats_len, a->length - mats_off - mats_len) == 0;
+		}
+	}
+	return memcmp(a->buffer, b->buffer, a->length) == 0;
 }
 
 i32 ops_skin_frame_count(buffer_t *blob) {

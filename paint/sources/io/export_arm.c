@@ -446,15 +446,46 @@ buffer_t *export_arm_encode_project(char *path) {
 	ops_path_tool_export();
 
 	// Source mesh bytes
-	// Meshes with no skin data store an empty buffer
+	// Meshes with no skin data store an empty buffer; linked meshes inherit their source's skin on load,
+	// and duplicate skins store an 8-byte link to the first object carrying the same skin
 	g_project->rigs              = rig_export();
+	i32               po_count   = g_project->_->paint_objects->length;
 	buffer_t_array_t *mesh_skins = any_array_create_from_raw((void *[]){}, 0);
+	bool             *skin_owned = calloc(po_count > 0 ? po_count : 1, sizeof(bool));
+	i32              *uniq_idx   = calloc(po_count > 0 ? po_count : 1, sizeof(i32));
+	buffer_t        **uniq_blobs = calloc(po_count > 0 ? po_count : 1, sizeof(buffer_t *));
+	i32               uniq_count = 0;
 	bool              has_skins  = false;
-	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		buffer_t *blob = g_project->_->paint_objects->buffer[i]->data->_->skin_blob;
-		any_array_push(mesh_skins, blob != NULL ? blob : buffer_create(0));
-		has_skins = has_skins || blob != NULL;
+	for (i32 i = 0; i < po_count; ++i) {
+		mesh_object_t *p      = g_project->_->paint_objects->buffer[i];
+		i32            source = ops_mesh_data_owner(p->data);
+		buffer_t      *blob   = (source >= 0 && source < i) ? NULL : p->data->_->skin_blob;
+		if (blob == NULL) {
+			any_array_push(mesh_skins, buffer_create(0));
+			skin_owned[i] = true;
+			continue;
+		}
+		has_skins = true;
+		i32 match = -1;
+		for (i32 u = 0; u < uniq_count; ++u) {
+			if (ops_skin_blob_same(uniq_blobs[u], blob)) {
+				match = uniq_idx[u];
+				break;
+			}
+		}
+		if (match >= 0) {
+			any_array_push(mesh_skins, ops_skin_blob_make_link((u32)match));
+			skin_owned[i] = true;
+		}
+		else {
+			any_array_push(mesh_skins, blob);
+			uniq_idx[uniq_count]   = i;
+			uniq_blobs[uniq_count] = blob;
+			uniq_count++;
+		}
 	}
+	free(uniq_idx);
+	free(uniq_blobs);
 	g_project->mesh_skins = has_skins ? mesh_skins : NULL;
 
 	if (g_project->mesh_materials != NULL) {
@@ -552,6 +583,15 @@ buffer_t *export_arm_encode_project(char *path) {
 	array_free(ld);
 	free(ld);
 	g_project->layer_datas = NULL;
+	for (i32 i = 0; i < mesh_skins->length; ++i) {
+		if (skin_owned[i]) {
+			export_arm_free_buffer(mesh_skins->buffer[i]);
+		}
+	}
+	free(skin_owned);
+	array_free(mesh_skins);
+	free(mesh_skins);
+	g_project->mesh_skins = NULL;
 	tab_timeline_export_free(g_project);
 	tab_timeline_finish_save();
 	return buffer;
