@@ -57,9 +57,15 @@ void box_preferences_interface_tab_reset_layout_menu() {
 			config_on_create_default(&tmp);
 			if (tmp.layout_tabs != NULL && tmp.layout_tabs->length > 0) {
 				if (g_config->layout_tabs != NULL) {
-					array_delete(g_config->layout_tabs);
+					g_config->layout_tabs->length = 0;
+					for (i32 i = 0; i < tmp.layout_tabs->length; ++i) {
+						i32_array_push(g_config->layout_tabs, tmp.layout_tabs->buffer[i]);
+					}
+					array_delete(tmp.layout_tabs);
 				}
-				g_config->layout_tabs   = tmp.layout_tabs;
+				else {
+					g_config->layout_tabs = tmp.layout_tabs;
+				}
 				g_config->header_pinned = tmp.header_pinned;
 				base_set_workspace(WORKSPACE_PRESET_NONE);
 				config_save();
