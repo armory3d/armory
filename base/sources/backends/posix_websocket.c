@@ -156,7 +156,7 @@ static bool tcp_connect(websocket_t *ws) {
 	SSL_set_mode(ws->ssl, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
 	SSL_set_tlsext_host_name(ws->ssl, ws->host);
 	SSL_set_verify(ws->ssl, SSL_VERIFY_PEER, NULL);
-	SSL_set1_host(ws->ssl, ws->host);
+	X509_VERIFY_PARAM_set1_host(SSL_get0_param(ws->ssl), ws->host, 0);
 	return SSL_connect(ws->ssl) == 1;
 }
 

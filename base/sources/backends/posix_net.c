@@ -164,7 +164,7 @@ static int do_request(async_context_t *async_ctx) {
 	SSL_set_tlsext_host_name(ssl, async_ctx->url_base);
 	if (async_ctx->headers) { // Requests with headers carry credentials, check who gets them
 		SSL_set_verify(ssl, SSL_VERIFY_PEER, NULL);
-		SSL_set1_host(ssl, async_ctx->url_base);
+		X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), async_ctx->url_base, 0);
 	}
 	if (SSL_connect(ssl) <= 0) {
 		SSL_free(ssl);
