@@ -1190,6 +1190,9 @@ void mesh_data_ensure_chunks(mesh_data_t *raw) {
 }
 
 void mesh_data_delete(mesh_data_t *raw) {
+	if (raw == NULL || raw->_ == NULL) {
+		return;
+	}
 	gpu_delete_buffer(raw->_->vertex_buffer);
 	gpu_delete_buffer(raw->_->index_buffer);
 	free(raw->_->chunk_bounds);
@@ -1213,6 +1216,10 @@ void mesh_data_delete(mesh_data_t *raw) {
 		}
 		free(raw->_);
 		free(raw);
+	}
+	else {
+		free(raw->_);
+		raw->_ = NULL;
 	}
 }
 

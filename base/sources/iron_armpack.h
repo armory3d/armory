@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 void *armpack_decode(buffer_t *b);
+void  armpack_free(void *ptr);
 
 void   armpack_encode_start(void *encoded);
 size_t armpack_encode_end();

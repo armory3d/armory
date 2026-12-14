@@ -23,6 +23,19 @@ static size_t   array_count;
 static size_t   str_len;
 static void     read_store();
 
+typedef struct {
+	void        *decoded;
+	u8_array_t **arrays;
+	size_t       count;
+} armpack_alloc_t;
+
+static armpack_alloc_t *armpack_allocs      = NULL;
+static size_t           armpack_alloc_count = 0;
+static size_t           armpack_alloc_cap   = 0;
+static u8_array_t     **decode_arrays       = NULL;
+static size_t           decode_array_count  = 0;
+static size_t           decode_array_cap    = 0;
+
 static inline size_t pad(size_t di, size_t n) {
 	return (n - (di % n)) % n;
 }
@@ -267,8 +280,14 @@ static void store_typed_array(uint8_t flag, size_t count) {
 	if (size > 4096) {
 		void *data = malloc(size);
 		memcpy(data, encoded + ei, size);
-		*(uintptr_t *)(decoded + di - sizeof(size_t) - sizeof(size_t) - PTR_SIZE) = (uintptr_t)data; // Set buffer ptr
-		*(size_t *)(decoded + di - sizeof(size_t))                                = count;           // Set capacity
+		u8_array_t *hdr = (u8_array_t *)(decoded + di - sizeof(size_t) - sizeof(size_t) - PTR_SIZE);
+		hdr->buffer     = data;
+		hdr->capacity   = count;
+		if (decode_array_count == decode_array_cap) {
+			decode_array_cap = decode_array_cap == 0 ? 64 : decode_array_cap * 2;
+			decode_arrays    = realloc(decode_arrays, decode_array_cap * sizeof(u8_array_t *));
+		}
+		decode_arrays[decode_array_count++] = hdr;
 	}
 	else {
 		memcpy(decoded + di, encoded + ei, size);
@@ -422,9 +441,45 @@ void *armpack_decode(buffer_t *b) {
 	encoded  = b->buffer;
 	capacity = traverse(0, true);
 	reset();
-	decoded = calloc(1, capacity);
+	decoded            = calloc(1, capacity);
+	decode_arrays      = NULL;
+	decode_array_count = 0;
+	decode_array_cap   = 0;
 	read_store();
+	if (decode_array_count > 0) {
+		if (armpack_alloc_count == armpack_alloc_cap) {
+			armpack_alloc_cap = armpack_alloc_cap == 0 ? 16 : armpack_alloc_cap * 2;
+			armpack_allocs    = realloc(armpack_allocs, armpack_alloc_cap * sizeof(armpack_alloc_t));
+		}
+		armpack_allocs[armpack_alloc_count++] = (armpack_alloc_t){decoded, decode_arrays, decode_array_count};
+	}
+	decode_arrays      = NULL;
+	decode_array_count = 0;
+	decode_array_cap   = 0;
 	return decoded;
+}
+
+void armpack_free(void *ptr) {
+	if (ptr == NULL) {
+		return;
+	}
+	for (size_t i = 0; i < armpack_alloc_count; ++i) {
+		if (armpack_allocs[i].decoded == ptr) {
+			for (size_t j = 0; j < armpack_allocs[i].count; ++j) {
+				u8_array_t *a = armpack_allocs[i].arrays[j];
+				if (a->capacity > 0 && a->buffer != NULL) {
+					free(a->buffer);
+					a->buffer   = NULL;
+					a->length   = 0;
+					a->capacity = 0;
+				}
+			}
+			free(armpack_allocs[i].arrays);
+			armpack_allocs[i] = armpack_allocs[--armpack_alloc_count];
+			break;
+		}
+	}
+	free(ptr);
 }
 
 void armpack_encode_start(void *_encoded) {
