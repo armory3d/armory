@@ -316,57 +316,67 @@ static bool minic_tcc_script_defines(const char *text, const char *name) {
 	return false;
 }
 
+static char *minic_tcc_base_header = NULL;
+
 static char *minic_tcc_header(const char *text) {
 	minic_register_builtins(); // Structs and enums
 	minic_tcc_init();
 
-	buffer_t sb;
-	string_buffer_init(&sb);
-	string_buffer_append(&sb, minic_tcc_prelude);
+	if (minic_tcc_base_header == NULL) {
+		buffer_t sb;
+		string_buffer_init(&sb);
+		string_buffer_append(&sb, minic_tcc_prelude);
 
-	any_array_t *done = any_array_create(0);
-	for (int i = 0; i < minic_struct_count; ++i) {
-		minic_tcc_forward(&sb, done, minic_structs[i].name, (int)strlen(minic_structs[i].name));
-		for (int f = 0; f < minic_structs[i].field_count; ++f) {
-			const char *sname = minic_structs[i].field_structs[f];
-			minic_tcc_forward(&sb, done, sname, (int)strlen(sname));
-		}
-	}
-	for (int i = 0; i < minic_tcc_count; ++i) {
-		minic_tcc_forward_sig(&sb, done, minic_tcc_fns[i].sig);
-	}
-
-	// Embedded structs are defined before the structs embedding them
-	bool written[MINIC_MAX_STRUCTS] = {0};
-	for (int pass = 0; pass < minic_struct_count; ++pass) {
+		any_array_t *done = any_array_create(0);
 		for (int i = 0; i < minic_struct_count; ++i) {
-			minic_struct_t *s     = &minic_structs[i];
-			bool            ready = !written[i] && strcmp(s->name, "mat3_t") != 0 && strcmp(s->name, "mat4_t") != 0; // Unions, in the prelude
-			for (int f = 0; f < s->field_count && ready; ++f) {
-				if (s->types[f] != MINIC_T_EMBED) {
-					continue;
-				}
-				for (int j = 0; j < minic_struct_count; ++j) {
-					if (strcmp(minic_structs[j].name, s->field_structs[f]) == 0 && !written[j]) {
-						ready = false;
+			minic_tcc_forward(&sb, done, minic_structs[i].name, (int)strlen(minic_structs[i].name));
+			for (int f = 0; f < minic_structs[i].field_count; ++f) {
+				const char *sname = minic_structs[i].field_structs[f];
+				minic_tcc_forward(&sb, done, sname, (int)strlen(sname));
+			}
+		}
+		for (int i = 0; i < minic_tcc_count; ++i) {
+			minic_tcc_forward_sig(&sb, done, minic_tcc_fns[i].sig);
+		}
+
+		// Embedded structs are defined before the structs embedding them
+		bool written[MINIC_MAX_STRUCTS] = {0};
+		for (int pass = 0; pass < minic_struct_count; ++pass) {
+			for (int i = 0; i < minic_struct_count; ++i) {
+				minic_struct_t *s     = &minic_structs[i];
+				bool            ready = !written[i] && strcmp(s->name, "mat3_t") != 0 && strcmp(s->name, "mat4_t") != 0; // Unions, in the prelude
+				for (int f = 0; f < s->field_count && ready; ++f) {
+					if (s->types[f] != MINIC_T_EMBED) {
+						continue;
+					}
+					for (int j = 0; j < minic_struct_count; ++j) {
+						if (strcmp(minic_structs[j].name, s->field_structs[f]) == 0 && !written[j]) {
+							ready = false;
+						}
 					}
 				}
-			}
-			if (ready) {
-				minic_tcc_struct(&sb, s);
-				written[i] = true;
+				if (ready) {
+					minic_tcc_struct(&sb, s);
+					written[i] = true;
+				}
 			}
 		}
+
+		for (int i = 0; i < minic_enum_const_count_get(); ++i) {
+			string_buffer_append(&sb, string("#define %s %d\n", minic_enum_const_name_at(i), minic_enum_const_value_at(i)));
+		}
+
+		for (int i = 0; i < minic_global_count_get(); ++i) {
+			minic_type_t t = minic_global_type_at(i);
+			string_buffer_append(&sb, string("extern %s%s %s;\n", minic_tcc_scalar_name(t), t == MINIC_T_PTR ? " *" : "", minic_global_name_at(i)));
+		}
+		minic_tcc_base_header = strdup(string_buffer_get(&sb));
+		string_buffer_free(&sb);
 	}
 
-	for (int i = 0; i < minic_enum_const_count_get(); ++i) {
-		string_buffer_append(&sb, string("#define %s %d\n", minic_enum_const_name_at(i), minic_enum_const_value_at(i)));
-	}
-
-	for (int i = 0; i < minic_global_count_get(); ++i) {
-		minic_type_t t = minic_global_type_at(i);
-		string_buffer_append(&sb, string("extern %s%s %s;\n", minic_tcc_scalar_name(t), t == MINIC_T_PTR ? " *" : "", minic_global_name_at(i)));
-	}
+	buffer_t sb;
+	string_buffer_init(&sb);
+	string_buffer_append(&sb, minic_tcc_base_header);
 	for (int i = 0; i < minic_tcc_count; ++i) {
 		if (!minic_tcc_script_defines(text, minic_tcc_fns[i].name)) {
 			minic_tcc_sig_proto(&sb, minic_tcc_fns[i].name, minic_tcc_fns[i].sig);
@@ -382,8 +392,102 @@ static void minic_tcc_error(void *opaque, const char *msg) {
 	console_log((char *)msg);
 }
 
-// Compiles the script with tcc and runs its main(), errors are counted in minic_error_count
-void minic_tcc_eval(char *text, char *name) {
+// Scripts without file-scope declarations or 'static' variables have no persistent state across runs
+static bool minic_tcc_is_stateless(const char *text) {
+	int  depth = 0;
+	bool in_lc = false, in_bc = false;
+	char quote = 0;
+	for (const char *p = text; *p != '\0'; ++p) {
+		char c = *p;
+		if (in_lc) {
+			if (c == '\n') {
+				in_lc = false;
+			}
+			continue;
+		}
+		if (in_bc) {
+			if (c == '*' && p[1] == '/') {
+				in_bc = false;
+				p++;
+			}
+			continue;
+		}
+		if (quote != 0) {
+			if (c == '\\' && p[1] != '\0') {
+				p++;
+			}
+			else if (c == quote) {
+				quote = 0;
+			}
+			continue;
+		}
+		if (c == '/' && p[1] == '/') {
+			in_lc = true;
+			p++;
+			continue;
+		}
+		if (c == '/' && p[1] == '*') {
+			in_bc = true;
+			p++;
+			continue;
+		}
+		if (c == '"' || c == '\'') {
+			quote = c;
+			continue;
+		}
+		if (c == '#' && depth == 0) {
+			in_lc = true;
+			continue;
+		}
+		if (c == '{') {
+			depth++;
+		}
+		else if (c == '}') {
+			depth--;
+		}
+		else if (c == ';' && depth == 0) {
+			return false;
+		}
+		else if (c == 's' && strncmp(p, "static", 6) == 0 && (p == text || !minic_tcc_is_ident(p[-1])) && !minic_tcc_is_ident(p[6])) {
+			return false;
+		}
+	}
+	return depth == 0;
+}
+
+struct minic_tcc_prog {
+	TCCState *s;
+	void (*fn)(void);
+	char     *text;
+	uint64_t  hash;
+	bool      cached;
+};
+
+#define MINIC_TCC_CACHE_MAX 64
+static minic_tcc_prog_t *minic_tcc_cache[MINIC_TCC_CACHE_MAX];
+static int               minic_tcc_cache_count = 0;
+static int               minic_tcc_cache_next  = 0;
+
+static uint64_t minic_tcc_hash(const char *text) {
+	uint64_t h = 14695981039346656037ULL;
+	for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; ++p) {
+		h = (h ^ *p) * 1099511628211ULL;
+	}
+	return h;
+}
+
+minic_tcc_prog_t *minic_tcc_prepare(char *text, char *name) {
+	bool     stateless = minic_tcc_is_stateless(text);
+	uint64_t hash      = stateless ? minic_tcc_hash(text) : 0;
+	if (stateless) {
+		for (int i = 0; i < minic_tcc_cache_count; ++i) {
+			minic_tcc_prog_t *e = minic_tcc_cache[i];
+			if (e->hash == hash && strcmp(e->text, text) == 0) {
+				return e;
+			}
+		}
+	}
+
 	char     *code = string("%s#line 1 \"%s\"\n%s\n", minic_tcc_header(text), name, text);
 	TCCState *s    = tcc_new();
 	tcc_set_error_func(s, NULL, minic_tcc_error);
@@ -404,13 +508,54 @@ void minic_tcc_eval(char *text, char *name) {
 			console_log(string("%s: main() not found", name));
 		}
 	}
-	if (fn != NULL) {
-		fn();
-	}
-	else {
+	if (fn == NULL) {
 		minic_error_count++;
+		tcc_delete(s);
+		return NULL;
 	}
-	tcc_delete(s);
+
+	minic_tcc_prog_t *prog = calloc(1, sizeof(minic_tcc_prog_t));
+	prog->s                = s;
+	prog->fn               = fn;
+	if (stateless) {
+		prog->text   = strdup(text);
+		prog->hash   = hash;
+		prog->cached = true;
+		if (minic_tcc_cache_count < MINIC_TCC_CACHE_MAX) {
+			minic_tcc_cache[minic_tcc_cache_count++] = prog;
+		}
+		else {
+			minic_tcc_prog_t *old = minic_tcc_cache[minic_tcc_cache_next];
+			tcc_delete(old->s);
+			free(old->text);
+			free(old);
+			minic_tcc_cache[minic_tcc_cache_next] = prog;
+			minic_tcc_cache_next                  = (minic_tcc_cache_next + 1) % MINIC_TCC_CACHE_MAX;
+		}
+	}
+	return prog;
+}
+
+void minic_tcc_run(minic_tcc_prog_t *prog) {
+	if (prog != NULL && prog->fn != NULL) {
+		prog->fn();
+	}
+}
+
+void minic_tcc_release(minic_tcc_prog_t *prog) {
+	if (prog != NULL && !prog->cached) {
+		tcc_delete(prog->s);
+		free(prog);
+	}
+}
+
+// Compiles the script with tcc and runs its main(), errors are counted in minic_error_count
+void minic_tcc_eval(char *text, char *name) {
+	minic_tcc_prog_t *prog = minic_tcc_prepare(text, name);
+	if (prog != NULL) {
+		minic_tcc_run(prog);
+		minic_tcc_release(prog);
+	}
 }
 
 #endif
