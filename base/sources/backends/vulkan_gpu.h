@@ -35,6 +35,8 @@ typedef struct {
 	VkDeviceMemory mem;
 	VkBuffer       cpu_buf;
 	VkDeviceMemory cpu_mem;
+	VkDeviceSize   staging_off;
+	VkDeviceSize   alloc_size;
 } gpu_buffer_impl_t;
 
 typedef struct {
