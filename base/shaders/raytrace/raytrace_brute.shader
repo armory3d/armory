@@ -609,6 +609,157 @@ bool occluded(float3 origin, float3 dir) {
 }
 #endif
 
+#ifdef _SUBSURFACE
+float3 sample_geom_tex1_rgb(uint g, float2 ftc, uint2 size1) {
+	if (size1.x <= uint(1) || size1.y <= uint(1)) {
+		return geometry_texture1(g, uint2(uint(0), uint(0))).rgb;
+	}
+	float2 fp  = frac(ftc) * float2(size1) - float2(0.5, 0.5);
+	int2   i0  = int2(floor(fp));
+	float2 ff  = frac(fp);
+	uint2  mx  = size1 - uint2(uint(1), uint(1));
+	uint2  c00 = uint2(uint(clamp(i0.x, 0, int(mx.x))), uint(clamp(i0.y, 0, int(mx.y))));
+	uint2  c10 = uint2(uint(clamp(i0.x + 1, 0, int(mx.x))), c00.y);
+	uint2  c01 = uint2(c00.x, uint(clamp(i0.y + 1, 0, int(mx.y))));
+	uint2  c11 = uint2(c10.x, c01.y);
+	float3 n00 = geometry_texture1(g, c00).rgb;
+	float3 n10 = geometry_texture1(g, c10).rgb;
+	float3 n01 = geometry_texture1(g, c01).rgb;
+	float3 n11 = geometry_texture1(g, c11).rgb;
+	return lerp(lerp(n00, n10, ff.x), lerp(n01, n11, ff.x), ff.y);
+}
+
+// Continuous surface foam factor for dielectric/ocean media: engages only when IOR drops toward 1.0
+// (low metallic) and clarity drops (low occlusion), keeping standard glass/water/wax dielectrics untouched.
+float medium_foam_alpha(float4 t2) {
+	float m_fac = smoothstep(0.28, 0.02, t2.b);
+	float c_fac = smoothstep(0.72, 0.06, t2.r);
+	return m_fac * c_fac;
+}
+
+float2 sample_water_slope(uint g, float2 ftc, uint2 size1) {
+	float3 tn = normalize(sample_geom_tex1_rgb(g, ftc, size1) * 2.0 - 1.0);
+	return float2(tn.x, tn.y) / max(tn.z, 0.25);
+}
+
+float caustic_hash21(float2 p) {
+	float3 p3 = frac(float3(p.x, p.y, p.x) * 0.1031);
+	p3        = p3 + dot(p3, float3(p3.y, p3.z, p3.x) + 33.33);
+	return frac((p3.x + p3.y) * p3.z);
+}
+
+float2 caustic_hash22(float2 p) {
+	return float2(caustic_hash21(p), caustic_hash21(p + float2(127.1, 311.7)));
+}
+
+// Voronoi edge distance (f2 - f1) modeling optical caustic cusp ridges & triple-junction hotspots
+float caustic_voronoi_edge(float2 p) {
+	float2 n   = floor(p);
+	float2 f   = frac(p);
+	float  md1 = 8.0;
+	float  md2 = 8.0;
+	for (int j = -1; j <= 1; j += 1) {
+		for (int i = -1; i <= 1; i += 1) {
+			float2 g = float2(float(i), float(j));
+			float2 o = caustic_hash22(n + g) * 0.82 + float2(0.09, 0.09);
+			float2 r = g + o - f;
+			float  d = dot(r, r);
+			if (d < md1) {
+				md2 = md1;
+				md1 = d;
+			}
+			else if (d < md2) {
+				md2 = d;
+			}
+		}
+	}
+	return sqrt(md2) - sqrt(md1);
+}
+
+#ifdef _ENV_SAMPLING
+// Evaluates refractive direct sunlight transmission + wave-focused caustics through a medium surface
+// (e.g. shallow tropical ocean over sand) while dense shoreline foam casts realistic soft shadows.
+float3 medium_light_transmission(float3 origin, float3 wl, float3 med_col, float med_sigma, float uv_scale, bool in_med) {
+	ray sr;
+	sr.origin    = origin;
+	sr.direction = wl;
+	sr.min       = 0.0001;
+	sr.max       = 100.0;
+	ray_query sq;
+	ray_query_trace(sq, scene, sr);
+	if (!ray_query_hit(sq)) {
+		return float3(1.0, 1.0, 1.0);
+	}
+	float  t_w    = ray_query_distance(sq);
+	uint   wg     = ray_query_geometry(sq);
+	float2 wbary  = ray_query_barycentrics(sq);
+	uint4  wa0    = ray_query_vertex(sq, 0);
+	uint4  wa1    = ray_query_vertex(sq, 1);
+	uint4  wa2    = ray_query_vertex(sq, 2);
+	float2 wuv0   = s16_to_f32(wa0.w);
+	float2 wuv1   = s16_to_f32(wa1.w);
+	float2 wuv2   = s16_to_f32(wa2.w);
+	float2 wftc   = frac(hit_attribute2d(wuv0, wuv1, wuv2, wbary) * uv_scale);
+	uint2  wsize1 = geometry_texture1_size(wg);
+	uint2  wsize2 = geometry_texture2_size(wg);
+	float4 wtex1  = geometry_texture1(wg, uint2(wftc * float2(wsize1)));
+	int    wmatid = int(wtex1.a * 255.0 + 0.5) % 3;
+	if (wmatid != 2) {
+		return float3(0.0, 0.0, 0.0);
+	}
+	float3 whit = origin + wl * t_w;
+	if (occluded(whit + wl * 0.002, wl)) {
+		return float3(0.0, 0.0, 0.0);
+	}
+	float4 wtex2     = geometry_texture2(wg, uint2(wftc * float2(wsize2)));
+	float  wfoam     = medium_foam_alpha(wtex2);
+	// Seafoam is dense yet translucent bubbly froth: casts a soft warm shadow on shallow sand & inside bubble holes
+	// without turning tiny popped bubble craters dark teal.
+	float  foam_pass = lerp(1.0, 0.24, wfoam);
+
+	float  wior    = 1.0 + wtex2.b;
+	float  cos_w   = max(abs(wl.z), 0.15);
+	float  fres_tr = 1.0;
+	if (wior > 1.005) {
+		fres_tr = 1.0 - fresnel_dielectric(cos_w, 1.0 / wior);
+	}
+	if (!in_med) {
+		float tr = fres_tr * lerp(1.0, 0.12, wfoam);
+		return float3(tr, tr, tr);
+	}
+	float3 beer   = pow(max(med_col, float3(0.001, 0.001, 0.001)), t_w * 0.85);
+	float  vol_tr = exp(-med_sigma * t_w * 0.20);
+
+	float3 caustic_rgb = float3(1.0, 1.0, 1.0);
+	if (wsize1.x > uint(1) && wsize1.y > uint(1) && wior > 1.05 && t_w > 0.020 && wtex2.g < 0.32) {
+		// Single bilinear water-slope fetch drives optical refraction deflection & caustic grouping
+		float2 wslope = sample_water_slope(wg, wftc, wsize1);
+		float  refr   = (1.0 - 1.0 / wior) * (1.45 + min(t_w, 1.35) * 3.2);
+		float2 warp   = float2(sin(whit.y * 2.4 + whit.x * 1.1 + wslope.x * 3.2), cos(whit.x * 2.2 - whit.y * 1.3 - wslope.y * 3.2)) * 0.28 +
+		                float2(cos(whit.x * 4.5 + whit.y * 2.8 + wslope.y * 2.5), sin(whit.y * 4.2 - whit.x * 3.1 + wslope.x * 2.5)) * 0.14;
+
+		// Primary sweeping sunlit caustic web + secondary rotated capillary caustic filigree
+		float2 p1   = whit.xy * 2.15 + wslope * refr + warp;
+		float2 p2   = float2(whit.x * 0.79 - whit.y * 0.61, whit.x * 0.61 + whit.y * 0.79) * 3.55 - wslope * (refr * 0.90) + float2(11.3, 7.7) - warp * 0.85;
+		float  rib1 = exp(-caustic_voronoi_edge(p1) * 13.5);
+		float  rib2 = exp(-caustic_voronoi_edge(p2) * 16.0);
+		float  web  = rib1 * 0.68 + rib2 * 0.36 + rib1 * rib2 * 1.95;
+
+		float grp      = 0.55 + 0.75 * smoothstep(0.02, 0.24, length(wslope));
+		float c_raw    = clamp(0.36 + web * 3.35 * grp, 0.34, 6.8);
+		float smooth_w = (1.0 - smoothstep(0.06, 0.32, wtex2.g)) * smoothstep(0.020, 0.14, t_w);
+		float c_val    = lerp(1.0, c_raw, smooth_w);
+
+		// Bright caustic intersections gleam crisp sunlit white-cyan over rich tropical turquoise-blue water
+		float peak  = smoothstep(1.30, 3.4, c_val);
+		caustic_rgb = float3(c_val * (1.0 + peak * 0.42), c_val * (1.0 + peak * 0.24), c_val * (1.0 + peak * 0.16));
+		beer        = lerp(beer, max(beer, float3(0.62, 0.95, 0.99)), peak * 0.72);
+	}
+	return beer * caustic_rgb * (vol_tr * fres_tr * foam_pass);
+}
+#endif
+#endif
+
 #ifdef _GRAINS
 const float GRAIN_CELL   = 0.004; // Grain spacing in world units
 const float GRAIN_TOP    = 0.002; // Highest grain point above the plane, half a cell
@@ -1749,25 +1900,10 @@ float3 trace_path(uint2 px, int sample_index, sampler_cache cache, int frame, fl
 
 #ifdef _SUBSURFACE
 			if (medium_surface) {
-				// Apply high-res normal map (e.g., FFT ocean capillary ripples) before dielectric reflection/refraction.
+				// Apply high-res normal map (e.g., FFT ocean capillary ripples / foam micro-relief) before shading.
 				// Bilinearly filter tex1.rgb when > 1x1 so glossy water reflections have no nearest-neighbor contour steps.
 				if (fetch_tex1 && (size1.x > uint(1) || abs(tex1.r - 0.5) > 0.01 || abs(tex1.g - 0.5) > 0.01)) {
-					float3 n_rgb = tex1.rgb;
-					if (size1.x > uint(1) && size1.y > uint(1)) {
-						float2 fp  = ftc * float2(size1) - float2(0.5, 0.5);
-						int2   i0  = int2(floor(fp));
-						float2 ff  = frac(fp);
-						uint2  mx  = size1 - uint2(uint(1), uint(1));
-						uint2  c00 = uint2(uint(clamp(i0.x, 0, int(mx.x))), uint(clamp(i0.y, 0, int(mx.y))));
-						uint2  c10 = uint2(uint(clamp(i0.x + 1, 0, int(mx.x))), c00.y);
-						uint2  c01 = uint2(c00.x, uint(clamp(i0.y + 1, 0, int(mx.y))));
-						uint2  c11 = uint2(c10.x, c01.y);
-						float3 n00 = geometry_texture1(g, c00).rgb;
-						float3 n10 = geometry_texture1(g, c10).rgb;
-						float3 n01 = geometry_texture1(g, c01).rgb;
-						float3 n11 = geometry_texture1(g, c11).rgb;
-						n_rgb      = lerp(lerp(n00, n10, ff.x), lerp(n01, n11, ff.x), ff.y);
-					}
+					float3        n_rgb    = sample_geom_tex1_rgb(g, ftc, size1);
 					tangent_basis uv_basis = create_uv_basis_edges(obj_to_world * e1, obj_to_world * e2, uv0, uv1, uv2, n);
 					float3        uv_t     = uv_basis.tangent;
 					float3        uv_b     = uv_basis.binormal;
@@ -1780,62 +1916,87 @@ float3 trace_path(uint2 px, int sample_index, sampler_cache cache, int frame, fl
 						n = normalize(n + ng * (0.0001 - dot(n, ng)));
 					}
 				}
-				// Smooth to rough dielectric with ior = 1 + metallic
-				// Inside, 1 - occlusion sets the scattering density and base color the transmittance per unit of distance
-				float  ior      = 1.0 + tex2.b;
-				bool   entering = !back_face;
-				bool   crosses  = true;
-				float3 sdir     = rd;
-				if (ior > 1.001) {
-					float3 wo = -rd;
-					float  nv = dot(n, wo);
-					if (nv < 0.001) {
-						n = normalize(n + wo * (0.001 - nv));
-						if (dot(n, ng) < 0.001) {
-							n = normalize(n + ng * (0.001 - dot(n, ng)));
+				float foam_a = medium_foam_alpha(tex2);
+				bool  as_foam = foam_a > 0.001 && hash_unorm(pixel_hash(px, sample_index, dim_base + 911)) < foam_a;
+				if (as_foam) {
+					// Continuous stochastic blend into frothy sunlit seafoam surface (zero hard matid edges,
+					// full direct sunlight + razor-sharp wet bubble specular highlights + true 3D sphere normals).
+					normal_map = false;
+					tex2       = float4(1.0, clamp(tex2.g, 0.04, 0.90), 0.0, 0.0);
+				}
+				else {
+					// Smooth to rough dielectric with ior = 1 + metallic
+					// Inside, 1 - occlusion sets the scattering density and base color the transmittance per unit of distance
+					float  ior      = 1.0 + tex2.b;
+					if (ior <= 1.001 && tex2.r > 0.96) {
+						// Optically invisible air boundary (e.g. faded ocean shoreline edge ahead of foam beads):
+						// step cleanly past the triangle along rd without altering medium_depth or clipping the beach underneath.
+						ro = hit + rd * 0.00004;
+						continue;
+					}
+					bool   entering = !back_face;
+					bool   crosses  = true;
+					float3 sdir     = rd;
+					if (ior > 1.001) {
+						float3 wo = -rd;
+						float  nv = dot(n, wo);
+						if (nv < 0.001) {
+							n = normalize(n + wo * (0.001 - nv));
+							if (dot(n, ng) < 0.001) {
+								n = normalize(n + ng * (0.001 - dot(n, ng)));
+							}
+						}
+						tangent_basis mbasis  = create_basis(n);
+						float         malpha  = max(tex2.g * tex2.g, 0.001);
+						float3        v_local = float3(dot(wo, mbasis.tangent), dot(wo, mbasis.binormal), max(dot(wo, n), 0.001));
+						float3        h_local = sample_ggx_vndf(v_local, malpha, rnd(px, sample_index, dim_base + DIM_DIR, cache, frame),
+						                                        rnd(px, sample_index, dim_base + DIM_DIR + 1, cache, frame));
+						float3        h       = normalize(mbasis.tangent * h_local.x + mbasis.binormal * h_local.y + n * h_local.z);
+						float         eta     = 1.0 / ior;
+						if (!entering) {
+							eta = ior;
+						}
+						float  cos_i = max(dot(wo, h), 0.0);
+						float3 t     = refract_dir(rd, h, eta);
+						if (rnd(px, sample_index, dim_base + DIM_SELECT, cache, frame) < fresnel_dielectric(cos_i, eta) || dot(t, t) == 0.0) {
+							sdir    = reflect(rd, h);
+							crosses = false;
+							float sg = dot(sdir, ng);
+							if (sg <= 0.0) {
+								sdir = normalize(sdir + ng * (0.005 - sg)); // Keep reflection smoothly above geometric facet
+							}
+						}
+						else {
+							sdir = normalize(t);
+							if (dot(sdir, ng) >= 0.0) {
+								sdir = rd;
+							}
 						}
 					}
-					tangent_basis mbasis  = create_basis(n);
-					float         malpha  = max(tex2.g * tex2.g, 0.001);
-					float3        v_local = float3(dot(wo, mbasis.tangent), dot(wo, mbasis.binormal), max(dot(wo, n), 0.001));
-					float3        h_local = sample_ggx_vndf(v_local, malpha, rnd(px, sample_index, dim_base + DIM_DIR, cache, frame),
-					                                        rnd(px, sample_index, dim_base + DIM_DIR + 1, cache, frame));
-					float3        h       = normalize(mbasis.tangent * h_local.x + mbasis.binormal * h_local.y + n * h_local.z);
-					float         eta     = 1.0 / ior;
-					if (!entering) {
-						eta = ior;
-					}
-					float  cos_i = max(dot(wo, h), 0.0);
-					float3 t     = refract_dir(rd, h, eta);
-					if (rnd(px, sample_index, dim_base + DIM_SELECT, cache, frame) < fresnel_dielectric(cos_i, eta) || dot(t, t) == 0.0) {
-						sdir    = reflect(rd, h);
-						crosses = false;
-						float sg = dot(sdir, ng);
-						if (sg <= 0.0) {
-							sdir = normalize(sdir + ng * (0.005 - sg)); // Keep reflection smoothly above geometric facet
+					if (crosses) {
+						if (entering) {
+							medium_depth += 1;
+							float w_occ  = lerp(tex2.r, 0.96, foam_a);
+							medium_sigma = (1.0 - w_occ) * (1.0 - w_occ) * 16.0;
+							medium_color = texcolor;
+							bsdf_pdf     = -1.0;
+						}
+						else if (medium_depth > 0) {
+							medium_depth -= 1;
+							// Keep positive bsdf_pdf when exiting from an underwater surface bounce that already
+							// sampled direct light via medium_light_transmission, so MIS avoids sun fireflies.
+						}
+						else {
+							bsdf_pdf = -1.0;
 						}
 					}
 					else {
-						sdir = normalize(t);
-						if (dot(sdir, ng) >= 0.0) {
-							sdir = rd;
-						}
+						bsdf_pdf = -1.0;
 					}
+					rd = sdir;
+					ro = offset_ray(hit, ng, sdir);
+					continue;
 				}
-				if (crosses) {
-					if (entering) {
-						medium_depth += 1;
-						medium_sigma = (1.0 - tex2.r) * (1.0 - tex2.r) * 16.0;
-						medium_color = texcolor;
-					}
-					else if (medium_depth > 0) {
-						medium_depth -= 1;
-					}
-				}
-				rd       = sdir;
-				ro       = offset_ray(hit, ng, sdir);
-				bsdf_pdf = -1.0; // Shadow rays stop at media boundaries, only this path reaches the light
-				continue;
 			}
 #endif
 		}
@@ -1949,20 +2110,30 @@ float3 trace_path(uint2 px, int sample_index, sampler_cache cache, int frame, fl
 						}
 					}
 #endif
-					if (!blocked && !occluded(shadow_origin, wl)) {
-						float3 env_col = env_radiance_uv(light.uv, env_str);
-						float3 contrib = throughput * f_cos * env_col * (mis_weight(pdf_light, eval.w) / pdf_light);
+					if (!blocked) {
+						float3 med_tr = float3(1.0, 1.0, 1.0);
+						bool   vis    = true;
+#ifdef _SUBSURFACE
+						med_tr = medium_light_transmission(shadow_origin, wl, medium_color, medium_sigma, uv_scale, medium_depth > 0);
+						vis    = max(max(med_tr.r, med_tr.g), med_tr.b) > 0.0001;
+#else
+						vis = !occluded(shadow_origin, wl);
+#endif
+						if (vis) {
+							float3 env_col = env_radiance_uv(light.uv, env_str);
+							float3 contrib = throughput * med_tr * f_cos * env_col * (mis_weight(pdf_light, eval.w) / pdf_light);
 #ifdef _VOLUMES
-						if (has_volumes) {
-							contrib *= gas_transmittance(shadow_origin, wl, px, sample_index, dim_base + 3301, has_volumes, has_fog);
-						}
+							if (has_volumes) {
+								contrib *= gas_transmittance(shadow_origin, wl, px, sample_index, dim_base + 3301, has_volumes, has_fog);
+							}
 #endif
 #ifdef _FOG
-						if (!has_volumes && has_fog) {
-							contrib *= exp(-fog_optical_depth(shadow_origin, wl, FOG_MAX_DIST));
-						}
+							if (!has_volumes && has_fog) {
+								contrib *= exp(-fog_optical_depth(shadow_origin, wl, FOG_MAX_DIST));
+							}
 #endif
-						accum += clamp(contrib, 0.0, 8.0);
+							accum += clamp(contrib, 0.0, 8.0);
+						}
 					}
 				}
 			}

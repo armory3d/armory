@@ -22,6 +22,13 @@ tex2d<rgba128> target;
 tex2d          src_tex;
 #endif
 
+float ocean_swash(float2 uv, float depth, float shore_d) {
+	float2 wdir   = normalize(float2(constants.p1.x, constants.p1.y));
+	float  sw_p   = dot(constants.p3.xy + uv * constants.p3.zw, wdir);
+	float  sw_env = smoothstep(shore_d * 2.2, 0.0, max(depth, 0.0)) * smoothstep(-shore_d * 0.9, -0.02, depth);
+	return (sin(constants.p0.z * 1.25 - sw_p * 0.65) * 0.028 + sin(constants.p0.z * 2.1 - sw_p * 1.35 + 1.2) * 0.012) * constants.p1.z * sw_env;
+}
+
 #ifdef _WAKE
 tex2d<rgba128> target;
 tex2d          wake_tex;
@@ -247,6 +254,13 @@ void ocean_fft() {
 }
 #endif
 
+float ocean_swash(float2 uv, float depth, float shore_d) {
+	float2 wdir   = normalize(float2(constants.p1.x, constants.p1.y));
+	float  sw_p   = dot(constants.p3.xy + uv * constants.p3.zw, wdir);
+	float  sw_env = smoothstep(shore_d * 2.2, 0.0, max(depth, 0.0)) * smoothstep(-shore_d * 0.9, -0.02, depth);
+	return (sin(constants.p0.z * 1.25 - sw_p * 0.65) * 0.028 + sin(constants.p0.z * 2.1 - sw_p * 1.35 + 1.2) * 0.012) * constants.p1.z * sw_env;
+}
+
 #ifdef _WAKE
 float3 quat_rotate_inv(float4 q, float3 v) {
 	float3 qv = float3(-q.x, -q.y, -q.z);
@@ -282,13 +296,43 @@ void ocean_wake() {
 	int    flags = int(constants.p5.w + 0.5);
 	bool   has_d = (flags & 2) != 0;
 
-	// Solid shore / obstacle cells reflect wakes (depth <= 0)
-	float depth = 100.0;
+	float  shore_d = max(constants.p4.w, 0.05);
+	float  depth   = 100.0;
 	if (has_d) {
 		depth = depth_tex[id.xy].r;
+		// Solid dry land far above wave run-up: early-out before spectral fetch and wave PDE
+		if (depth <= -shore_d * 0.85) {
+			target[id.xy] = float4(0.0, 0.0, foam * 0.92, 0.0);
+			return;
+		}
 	}
+
+	// Spectral surface height at this texel (tiling patch_size across ocean bounds)
+	float2 uv     = (float2(float(x), float(y)) + float2(0.5, 0.5)) / float2(float(w), float(h));
+	uint2  sdim   = texture_size(spec_a_tex);
+	float  patch  = max(constants.p0.y, 0.1);
+	float2 suv    = frac(uv * float2(constants.p3.z / patch, constants.p3.w / patch));
+	uint2  scoord = uint2(uint(floor(suv.x * float(sdim.x))) % sdim.x, uint(floor(suv.y * float(sdim.y))) % sdim.y);
+	float  spec_h = spec_a_tex[scoord].r * fft_sign(scoord.x, scoord.y);
+	if (has_d) {
+		float atten_w = 0.45 + 0.55 * smoothstep(0.0, shore_d, max(depth, 0.0));
+		spec_h        = spec_h * atten_w + ocean_swash(uv, depth, shore_d);
+	}
+	float inst_d = depth + spec_h + eta;
+
+	float dt     = max(constants.p2.y, 0.0001);
+	float cell_x = constants.p3.z / float(w);
+	float cell_y = constants.p3.w / float(h);
+	float cell   = max(min(cell_x, cell_y), 0.001);
+
+	// Dry swash bed above mean water: wave run-up can still deposit and decay residual foam
 	if (depth <= 0.0) {
-		target[id.xy] = float4(0.0, 0.0, foam * 0.96, 0.0);
+		float swash_foam = foam * exp(-dt * 0.65);
+		if (inst_d > -0.012 && inst_d < shore_d * 0.42) {
+			float runup = smoothstep(-0.012, 0.010, inst_d) * smoothstep(shore_d * 0.42, 0.010, inst_d);
+			swash_foam  = clamp(swash_foam + runup * dt * 2.1 * constants.p2.w * 0.40, 0.0, 1.0);
+		}
+		target[id.xy] = float4(0.0, 0.0, swash_foam, 0.0);
 		return;
 	}
 
@@ -316,10 +360,6 @@ void ocean_wake() {
 		}
 	}
 
-	float dt     = max(constants.p2.y, 0.0001);
-	float cell_x = constants.p3.z / float(w);
-	float cell_y = constants.p3.w / float(h);
-	float cell   = max(min(cell_x, cell_y), 0.001);
 	// Shallow-water wave speed c = sqrt(g * min(depth, 2.0)), clamped by CFL stability bound
 	float c_phys = sqrt(GRAVITY * min(max(depth, 0.05), 2.5));
 	float c      = min(c_phys, 0.42 * cell / dt);
@@ -327,21 +367,39 @@ void ocean_wake() {
 	float lap    = (e_l + e_r + e_d + e_u) - 4.0 * eta;
 
 	// Sponge absorbing layer along the outer 8% border
-	float2 uv     = (float2(float(x), float(y)) + float2(0.5, 0.5)) / float2(float(w), float(h));
 	float  edge   = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
 	float  sponge = smoothstep(0.0, 0.08, edge);
 	float  damp   = exp(-(constants.p2.z + (1.0 - sponge) * 14.0) * dt);
 
 	float next_eta = (2.0 * eta - prev + alpha * lap) * damp;
-	float next_foam = foam * exp(-dt * 1.4);
+	// Gently advect shoreline swash foam along wind/wave drift and let shallow swash foam linger longer
+	float foam_decay = 1.4;
+	float adv_foam   = foam;
+	if (has_d && inst_d < shore_d * 1.4) {
+		foam_decay = lerp(0.45, 1.25, smoothstep(0.0, shore_d * 1.4, max(inst_d, 0.0)));
+		float2 wdir = normalize(float2(constants.p1.x, constants.p1.y));
+		float2 back = float2(float(x), float(y)) - wdir * (dt * 2.2);
+		int    ax0  = clamp(int(floor(back.x)), 0, w - 1);
+		int    ay0  = clamp(int(floor(back.y)), 0, h - 1);
+		int    ax1  = min(ax0 + 1, w - 1);
+		int    ay1  = min(ay0 + 1, h - 1);
+		float  afx  = clamp(back.x - floor(back.x), 0.0, 1.0);
+		float  afy  = clamp(back.y - floor(back.y), 0.0, 1.0);
+		float  fa   = wake_tex[uint2(uint(ax0), uint(ay0))].b;
+		float  fb   = wake_tex[uint2(uint(ax1), uint(ay0))].b;
+		float  fc   = wake_tex[uint2(uint(ax0), uint(ay1))].b;
+		float  fd   = wake_tex[uint2(uint(ax1), uint(ay1))].b;
+		adv_foam    = lerp(foam, lerp(lerp(fa, fb, afx), lerp(fc, fd, afx), afy), 0.35);
+	}
+	float next_foam = adv_foam * exp(-dt * foam_decay);
+	if (has_d && inst_d > 0.0 && inst_d < shore_d * 0.52) {
+		// Breaking swash front injects animated foam trails that persist as waves surge and recede
+		float front = smoothstep(shore_d * 0.52, 0.0, inst_d);
+		float surge = clamp(0.40 + max(spec_h, 0.0) * 7.0, 0.20, 1.35);
+		next_foam   = clamp(next_foam + front * front * surge * dt * 1.45 * clamp(constants.p2.w * 0.40, 0.15, 1.8), 0.0, 1.0);
+	}
 
-	// Spectral surface height at this texel (tiling patch_size across ocean bounds)
-	uint2  sdim   = texture_size(spec_a_tex);
-	float  patch  = max(constants.p0.y, 0.1);
-	float2 suv    = frac(uv * float2(constants.p3.z / patch, constants.p3.w / patch));
-	uint2  scoord = uint2(uint(floor(suv.x * float(sdim.x))) % sdim.x, uint(floor(suv.y * float(sdim.y))) % sdim.y);
-	float  spec_h = spec_a_tex[scoord].r * fft_sign(scoord.x, scoord.y);
-	float  surf_z = constants.p4.x + spec_h + eta;
+	float surf_z = constants.p4.x + spec_h + eta;
 
 	// Stamp active rigid bodies & fracture chunks into wake height and foam
 	float  wx         = constants.p3.x + uv.x * constants.p3.z;
@@ -509,12 +567,8 @@ void ocean_pack() {
 	}
 	float shore_d = max(constants.p4.w, 0.05);
 	float atten   = 1.0;
-	float sfoam   = 0.0;
 	if (has_d) {
-		atten = 0.35 + 0.65 * smoothstep(0.0, shore_d, max(depth, 0.0));
-		if (depth > -0.15 && depth < shore_d * 0.85) {
-			sfoam = clamp(1.0 - max(depth, 0.0) / (shore_d * 0.85), 0.0, 1.0) * 0.92;
-		}
+		atten = 0.45 + 0.55 * smoothstep(0.0, shore_d, max(depth, 0.0));
 	}
 
 	float4 d_c = sample_spec_disp(sx, sy, sn, chop, atten);
@@ -566,12 +620,32 @@ void ocean_pack() {
 	float jxx       = 1.0 + dDx_dx;
 	float jyy       = 1.0 + dDy_dy;
 	float jacobian  = jxx * jyy - dDx_dy * dDy_dx;
-	float fold_foam = clamp((0.78 - jacobian) * constants.p2.w * 0.55, 0.0, 1.0);
-	float total_h   = d_c.z + wk.r;
-	float foam      = clamp(max(fold_foam, max(wk.b, sfoam)), 0.0, 1.0);
+	float fold_foam = clamp((0.20 - jacobian) * constants.p2.w * 0.35, 0.0, 1.0);
+	float swash_p   = 0.0;
+	if (has_d) {
+		swash_p = ocean_swash(uv, depth, shore_d);
+	}
+	float total_h = d_c.z + wk.r + swash_p;
 
-	// Encode detail normal xy in [0, 1], foam in b, normalized crest height in a
-	target[id.xy] = float4(nor.x * 0.5 + 0.5, nor.y * 0.5 + 0.5, foam, clamp(total_h * 0.5 + 0.5, 0.0, 1.0));
+	// Dynamic shoreline foam driven by instantaneous wave depth (depth + total_h):
+	// Tight bright-white beaded leading cord right at the waterline + delicate lacy trailing web zone.
+	// Encode water_wet into alpha so the emerging mesh edge ahead of foam beads turns optically invisible (zero hard mesh line).
+	float sfoam     = 0.0;
+	float water_wet = 1.0;
+	if (has_d) {
+		float inst_d = depth + total_h;
+		water_wet    = smoothstep(0.006, 0.024, inst_d);
+		if (inst_d > -0.005 && inst_d < shore_d * 0.78) {
+			float front_in = smoothstep(0.001, 0.008, inst_d);
+			float lip      = smoothstep(shore_d * 0.072, 0.008, inst_d) * front_in;
+			float trail    = pow(clamp(1.0 - max(inst_d - 0.008, 0.0) / (shore_d * 0.56), 0.0, 1.0), 2.05) * 0.50 * front_in;
+			sfoam          = clamp(max(lip * 0.98, trail), 0.0, 1.0);
+		}
+	}
+	float foam = clamp(max(fold_foam, max(wk.b * 0.44 * smoothstep(0.001, 0.010, depth + total_h), sfoam)), 0.0, 1.0);
+
+	// Encode detail normal xy in [0, 1], foam in b, normalized crest height * shoreline wet mask in a
+	target[id.xy] = float4(nor.x * 0.5 + 0.5, nor.y * 0.5 + 0.5, foam, clamp(total_h * 0.5 + 0.5, 0.28, 1.0) * water_wet);
 }
 #endif
 
@@ -612,17 +686,27 @@ void ocean_phys() {
 	uint2 wxy = uint2(min(uint(floor(uv.x * float(wdim.x))), wdim.x - uint(1)),
 	                  min(uint(floor(uv.y * float(wdim.y))), wdim.y - uint(1)));
 
-	float atten = 1.0;
+	float shore_d = max(constants.p4.w, 0.05);
+	float depth   = 100.0;
+	float atten   = 1.0;
 	if (has_d) {
-		float depth = depth_tex[wxy].r;
-		atten       = 0.35 + 0.65 * smoothstep(0.0, max(constants.p4.w, 0.05), max(depth, 0.0));
+		depth = depth_tex[wxy].r;
+		atten = 0.45 + 0.55 * smoothstep(0.0, shore_d, max(depth, 0.0));
 	}
 
-	float4 sd  = sample_spec_disp(sx, sy, n, chop, atten);
-	float4 wk  = wake_tex[wxy];
-	float  dt  = max(constants.p2.y, 0.0001);
-	float  vwz = (wk.r - wk.g) / dt;
+	float4 sd    = sample_spec_disp(sx, sy, n, chop, atten);
+	float4 wk    = wake_tex[wxy];
+	float  dt    = max(constants.p2.y, 0.0001);
+	float  vwz   = (wk.r - wk.g) / dt;
+	float  swash = 0.0;
+	float  lip   = 0.0;
+	if (has_d) {
+		swash        = ocean_swash(uv, depth, shore_d);
+		float inst_d = depth + sd.z + wk.r + swash;
+		// Raised frothy curling wave-front lip right at the shoreline so scalloped foam beads cast a crisp contact shadow on sand
+		lip = smoothstep(0.001, 0.012, inst_d) * smoothstep(shore_d * 0.11, 0.014, inst_d) * 0.024;
+	}
 
-	target[id.xy] = float4(sd.x, sd.y, sd.z + wk.r, sd.w + vwz);
+	target[id.xy] = float4(sd.x, sd.y, sd.z + wk.r + swash + lip, sd.w + vwz);
 }
 #endif

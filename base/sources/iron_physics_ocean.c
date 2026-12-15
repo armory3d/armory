@@ -296,8 +296,8 @@ static int ocean_clamp_pow2(int res) {
 physics_ocean_t *physics_ocean_create(int res, float min_x, float min_y, float size_x, float size_y, float base_z) {
 	physics_ocean_t *o = calloc(1, sizeof(physics_ocean_t));
 	o->res             = ocean_clamp_pow2(res);
-	o->wake_res        = 128;
-	o->phys_res        = o->res < 128 ? o->res : 128;
+	o->wake_res        = 256;
+	o->phys_res        = o->res;
 	o->min_x           = min_x;
 	o->min_y           = min_y;
 	o->size_x          = size_x > 1e-4f ? size_x : 1.0f;
