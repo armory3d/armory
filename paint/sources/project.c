@@ -99,6 +99,9 @@ void project_cleanup() {
 	}
 
 	if (g_project->_->paint_objects != NULL) {
+		if (g_project->_->materials != NULL && g_project->_->materials->length > 0) {
+			tab_meshes_reset_overrides();
+		}
 		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
 			mesh_object_t *p = g_project->_->paint_objects->buffer[i];
 			object_set_parent(p->base, NULL);
@@ -566,6 +569,7 @@ void project_reimport_textures() {
 
 void project_reimport_texture_load_on_next_frame(void *_) {
 	make_material_parse_paint_material(true);
+	tab_meshes_refresh_all_overrides();
 	ops_render_make_material_preview();
 	ui_dock_redraw(TAB_AREA_SIDEBAR1);
 }

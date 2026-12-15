@@ -1500,14 +1500,6 @@ void script_material_set(slot_material_t *m) {
 	script_gpu_end(current, in_use);
 }
 
-static slot_material_t *script_object_material_slot = NULL;
-static shader_data_t   *script_object_material_data = NULL;
-
-static void script_object_material_reset(void) {
-	script_object_material_slot = NULL;
-	script_object_material_data = NULL;
-}
-
 void script_object_set_material(object_t *o, slot_material_t *m) {
 	if (o == NULL || g_project == NULL || g_project->_ == NULL || g_project->_->materials == NULL) {
 		return;
@@ -1515,14 +1507,10 @@ void script_object_set_material(object_t *o, slot_material_t *m) {
 	if (!string_equals(o->ext_type, "mesh_object_t")) {
 		return;
 	}
-	i32 index = m != NULL ? array_index_of(g_project->_->materials, m) : -1;
-	if (index >= 0 && m != script_object_material_slot) {
-		script_object_material_reset();
-		script_object_material_slot = m;
-		script_object_material_data = make_mesh_preview_viewport(m);
-	}
-	bool was_paintable = tab_meshes_get_linked_override(o->ext) < 0;
-	tab_meshes_set_override_data(o->ext, index, index >= 0 ? script_object_material_data : NULL);
+	i32            index         = m != NULL ? array_index_of(g_project->_->materials, m) : -1;
+	shader_data_t *data          = index >= 0 ? tab_meshes_find_override_data(index) : NULL;
+	bool           was_paintable = tab_meshes_get_linked_override(o->ext) < 0;
+	tab_meshes_set_override_data(o->ext, index, data);
 	if (was_paintable != (tab_meshes_get_linked_override(o->ext) < 0)) {
 		ops_mesh_visibility_changed();
 	}
@@ -1533,9 +1521,6 @@ void script_object_set_material(object_t *o, slot_material_t *m) {
 void script_material_delete(slot_material_t *m) {
 	if (m == NULL || g_project == NULL || g_project->_ == NULL || g_project->_->materials == NULL) {
 		return;
-	}
-	if (m == script_object_material_slot) {
-		script_object_material_reset();
 	}
 	if (g_project->_->materials->length <= 1) {
 		return;
@@ -1991,7 +1976,6 @@ void script_material_update(void) {
 	if (g_context == NULL || g_context->material == NULL) {
 		return;
 	}
-	script_object_material_reset();
 
 	gpu_texture_t *current;
 	bool           in_use;
@@ -1999,6 +1983,7 @@ void script_material_update(void) {
 
 	make_material_parse_paint_material(true);
 	ops_render_make_material_preview();
+	tab_meshes_refresh_overrides(g_context->material);
 	if (context_is_decal()) {
 		ops_render_make_decal_preview();
 	}

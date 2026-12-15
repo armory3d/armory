@@ -1420,7 +1420,9 @@ void                   tab_meshes_set_override_data(mesh_object_t *o, i32 mat_in
 i32                    tab_meshes_get_override(mesh_object_t *o);
 i32                    tab_meshes_get_linked_override(mesh_object_t *o);
 void                   tab_meshes_set_linked_override(mesh_object_t *o, i32 mat_index);
+shader_data_t         *tab_meshes_find_override_data(i32 mat_index);
 void                   tab_meshes_refresh_overrides(slot_material_t *material);
+void                   tab_meshes_refresh_all_overrides();
 void                   tab_meshes_reset_overrides();
 void                   tab_meshes_on_material_deleted(i32 deleted_index);
 void                   tab_meshes_on_material_reordered(i32 old_index, i32 new_index);

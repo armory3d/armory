@@ -84,6 +84,7 @@ void tab_textures_update_texture_pointers(ui_node_t_array_t *nodes, i32 index) {
 
 void tab_textures_delete_texture_on_next_frame(void *_) {
 	make_material_parse_paint_material(true);
+	tab_meshes_refresh_all_overrides();
 	ops_render_make_material_preview();
 	ui_dock_redraw(TAB_AREA_SIDEBAR1);
 }

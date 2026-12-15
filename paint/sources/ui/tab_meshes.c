@@ -495,6 +495,19 @@ void tab_meshes_accept_material_drop(slot_material_t *material) {
 	g_project->mesh_materials = i32_array_create(0);
 }
 
+shader_data_t *tab_meshes_find_override_data(i32 mat_index) {
+	if (tab_meshes_override_map == NULL || mat_index < 0) {
+		return NULL;
+	}
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		mesh_object_t *o = g_project->_->paint_objects->buffer[i];
+		if (tab_meshes_get_override(o) == mat_index && !make_material_is_default(o->material)) {
+			return o->material;
+		}
+	}
+	return NULL;
+}
+
 void tab_meshes_refresh_overrides(slot_material_t *material) {
 	if (tab_meshes_override_map == NULL) {
 		return;
@@ -515,6 +528,15 @@ void tab_meshes_refresh_overrides(slot_material_t *material) {
 	if (data != NULL) {
 		g_context->ddirty  = 2;
 		g_context->rtdirty = 2;
+	}
+}
+
+void tab_meshes_refresh_all_overrides() {
+	if (tab_meshes_override_map == NULL) {
+		return;
+	}
+	for (i32 i = 0; i < g_project->_->materials->length; ++i) {
+		tab_meshes_refresh_overrides(g_project->_->materials->buffer[i]);
 	}
 }
 
@@ -659,6 +681,8 @@ void tab_meshes_draw_context_menu_delete(mesh_object_t *o) {
 	}
 
 	array_remove(g_project->_->paint_objects, o);
+	o->base->visible = false;
+	tab_meshes_set_override(o, -1);
 	tab_timeline_on_mesh_deleted(mesh_name);
 	nodes_mesh_remove(o);
 
