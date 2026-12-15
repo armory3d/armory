@@ -45,11 +45,12 @@ static i32          tab_timeline_frame_rate = 24;
 static any_array_t *tab_timeline_keyframes  = NULL;
 static i32          tab_timeline_last_frame = 0;
 
-static any_array_t *tab_timeline_mesh_keyframes = NULL;
-static bool         tab_timeline_capturing      = false;
-static i32          tab_timeline_capture_frame  = 0;
-static bool         tab_timeline_capture_camera = false;
+static any_array_t *tab_timeline_mesh_keyframes  = NULL;
+static bool         tab_timeline_capturing       = false;
+static i32          tab_timeline_capture_frame   = 0;
+static bool         tab_timeline_capture_camera  = false;
 static mat4_t       tab_timeline_capture_view;
+static bool         tab_timeline_capture_compass = false;
 
 static i32 tab_timeline_pending_from           = -1;
 static i32 tab_timeline_pending_to             = -1;
@@ -1746,6 +1747,11 @@ static void tab_timeline_capture_end() {
 		tab_timeline_set_mesh_transform(TAB_TIMELINE_CAMERA, tab_timeline_capture_view);
 		g_context->ddirty = 2;
 	}
+	if (tab_timeline_capture_compass) {
+		tab_timeline_capture_compass = false;
+		g_context->show_compass      = true;
+		g_context->ddirty            = 2;
+	}
 }
 
 static void tab_timeline_capture_on_next_frame(void *_) {
@@ -1761,6 +1767,10 @@ static void tab_timeline_capture_on_next_frame(void *_) {
 		tab_timeline_capture_camera           = true;
 		tab_timeline_capture_view             = scene_camera->base->transform->local;
 		*tab_timeline_camera_enabled_handle() = true;
+	}
+	if (g_context->show_compass) {
+		tab_timeline_capture_compass = true;
+		g_context->show_compass      = false;
 	}
 	tab_timeline_set_frame(0);
 	tab_timeline_play_on_next_frame(NULL);
