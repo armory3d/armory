@@ -549,6 +549,9 @@ void config_import_from(config_t *from) {
 }
 
 void config_apply() {
+	if (g_config->viewport_mode == VIEWPORT_MODE_PATH_TRACE && !gpu_raytrace_supported()) {
+		g_config->viewport_mode = VIEWPORT_MODE_LIT;
+	}
 	config_save();
 	ui_tooltips            = g_config->tooltips;
 	ui_nodes_value_decimals = g_config->node_value_decimals;

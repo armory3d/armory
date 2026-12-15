@@ -444,6 +444,11 @@ void _kickstart() {
 	context_init();
 	sys_start(config_get_options());
 
+	if (g_config->viewport_mode == VIEWPORT_MODE_PATH_TRACE && !gpu_raytrace_supported()) {
+		g_config->viewport_mode  = VIEWPORT_MODE_LIT;
+		g_context->viewport_mode = VIEWPORT_MODE_LIT;
+	}
+
 #ifdef is_debug
 	double t_start = iron_time();
 #endif
