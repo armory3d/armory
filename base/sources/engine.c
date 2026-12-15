@@ -571,6 +571,8 @@ void shader_context_load(shader_context_t *raw) {
 	shader_context_compile(raw);
 }
 
+static any_array_t *_shader_contexts = NULL;
+
 void shader_context_load_textures(shader_context_t *raw) {
 	if (raw->bind_textures == NULL) {
 		return;
@@ -582,6 +584,14 @@ void shader_context_load_textures(shader_context_t *raw) {
 	for (i32 i = 0; i < raw->bind_textures->length; ++i) {
 		bind_tex_t *tex = (bind_tex_t *)raw->bind_textures->buffer[i];
 		any_array_push(raw->_->textures, strcmp(tex->file, "") == 0 ? NULL : data_get_texture(tex->file));
+	}
+	if (raw->_->textures->length > 0) {
+		if (_shader_contexts == NULL) {
+			_shader_contexts = any_array_create(0);
+		}
+		if (array_index_of(_shader_contexts, raw) < 0) {
+			any_array_push(_shader_contexts, raw);
+		}
 	}
 }
 
@@ -759,6 +769,9 @@ void shader_context_parse_vertex_struct(shader_context_t *raw) {
 }
 
 void shader_context_delete(shader_context_t *raw) {
+	if (_shader_contexts != NULL) {
+		array_remove(_shader_contexts, raw);
+	}
 	shader_context_delete_shaders(raw);
 	gpu_delete_pipeline(raw->_->pipe);
 }
@@ -2297,6 +2310,19 @@ void data_delete_texture(char *handle) {
 	gpu_texture_t *image = (gpu_texture_t *)any_map_get(data_cached_textures, handle);
 	if (image == NULL) {
 		return;
+	}
+	if (_shader_contexts != NULL) {
+		for (i32 i = 0; i < _shader_contexts->length; ++i) {
+			shader_context_t *c = _shader_contexts->buffer[i];
+			if (c->_ == NULL || c->_->textures == NULL) {
+				continue;
+			}
+			for (i32 j = 0; j < c->_->textures->length; ++j) {
+				if (c->_->textures->buffer[j] == image) {
+					c->_->textures->buffer[j] = NULL;
+				}
+			}
+		}
 	}
 	gpu_delete_texture(image);
 	map_delete(data_cached_textures, handle);

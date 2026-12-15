@@ -313,6 +313,11 @@ void gpu_create_framebuffers(int depth_buffer_bits) {
 }
 
 void gpu_texture_destroy(gpu_texture_t *texture) {
+	for (int i = 0; i < GPU_MAX_TEXTURES; ++i) {
+		if (current_textures[i] == texture) {
+			current_textures[i] = NULL;
+		}
+	}
 	textures_to_destroy[textures_to_destroy_count] = *texture;
 	textures_to_destroy_count++;
 	if (textures_to_destroy_count >= 128) {
