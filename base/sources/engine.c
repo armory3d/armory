@@ -1041,6 +1041,10 @@ vertex_array_t *mesh_data_get_vertex_array(mesh_data_t *raw, char *name) {
 }
 
 void mesh_data_build(mesh_data_t *raw) {
+	if (raw->_ == NULL) {
+		raw->_            = calloc(1, sizeof(mesh_data_runtime_t));
+		raw->_->structure = mesh_data_get_vertex_struct(raw->vertex_arrays);
+	}
 	vertex_array_t *positions = mesh_data_get_vertex_array(raw, "pos");
 	size_t          size      = (size_t)mesh_data_get_vertex_size(positions->data);
 	raw->_->vertex_buffer     = gpu_create_vertex_buffer((uint32_t)(positions->values->length / size), &raw->_->structure);
