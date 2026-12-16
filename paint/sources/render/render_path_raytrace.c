@@ -523,41 +523,106 @@ static char *render_path_raytrace_override_scratch_target(char channel) {
 	return string_tmp("raytrace_override_scratch_%c", channel);
 }
 
+static void render_path_raytrace_override_free_rt(i32 slot, i32 k) {
+	if (render_path_raytrace_override_has_rt[slot][k]) {
+		const char       ch[3] = {'a', 'b', 'c'};
+		char            *name  = render_path_raytrace_override_target(slot, ch[k]);
+		render_target_t *rt    = any_map_get(render_path_render_targets, name);
+		if (rt != NULL) {
+			gpu_delete_texture(rt->_image);
+			map_delete(render_path_render_targets, name);
+		}
+		render_path_raytrace_override_has_rt[slot][k] = false;
+	}
+}
+
+static void render_path_raytrace_override_free_all() {
+	const char ch[3] = {'a', 'b', 'c'};
+	for (i32 i = 0; i < OVERRIDE_MAX; ++i) {
+		for (i32 k = 0; k < 3; ++k) {
+			render_path_raytrace_override_free_rt(i, k);
+		}
+	}
+	for (i32 k = 0; k < 3; ++k) {
+		if (render_path_raytrace_override_scratch_alloc[k]) {
+			char            *name = render_path_raytrace_override_scratch_target(ch[k]);
+			render_target_t *rt   = any_map_get(render_path_render_targets, name);
+			if (rt != NULL) {
+				gpu_delete_texture(rt->_image);
+				map_delete(render_path_render_targets, name);
+			}
+			render_path_raytrace_override_scratch_alloc[k] = false;
+		}
+	}
+	render_target_t *mask = any_map_get(render_path_render_targets, "raytrace_override_mask");
+	if (mask != NULL) {
+		gpu_delete_texture(mask->_image);
+		map_delete(render_path_render_targets, "raytrace_override_mask");
+	}
+	render_target_t *depth = any_map_get(render_path_render_targets, "raytrace_override_depth");
+	if (depth != NULL) {
+		gpu_delete_texture(depth->_image);
+		map_delete(render_path_render_targets, "raytrace_override_depth");
+	}
+	render_path_raytrace_override_format = NULL;
+	render_path_raytrace_override_width  = 0;
+	render_path_raytrace_override_height = 0;
+}
+
 static bool render_path_raytrace_override_targets(i32 count, bool slot_const[OVERRIDE_MAX][3], u8 slot_rgba[OVERRIDE_MAX][3][4]) {
 	if (count == 0) {
+		render_path_raytrace_override_free_all();
 		return false;
 	}
+	const char ch[3]           = {'a', 'b', 'c'};
+	bool       need_mask       = false;
+	bool       need_scratch[3] = {false, false, false};
+	for (i32 i = 0; i < count; ++i) {
+		bool any_textured = !slot_const[i][0] || !slot_const[i][1] || !slot_const[i][2];
+		if (any_textured) {
+			need_mask = true;
+		}
+		for (i32 k = 0; k < 3; ++k) {
+			if (slot_const[i][k] && any_textured) {
+				need_scratch[k] = true;
+			}
+		}
+	}
+
 	char *format    = base_bits == TEXTURE_BITS_BITS8 ? "RGBA32" : "RGBA64";
 	i32   width     = config_get_texture_res_x();
 	i32   height    = config_get_texture_res_y();
 	bool  recreated = false;
 	if (render_path_raytrace_override_format != NULL && (!string_equals(render_path_raytrace_override_format, format) ||
 	                                                     render_path_raytrace_override_width != width || render_path_raytrace_override_height != height)) {
-		const char ch[3] = {'a', 'b', 'c'};
-		for (i32 i = 0; i < OVERRIDE_MAX; ++i) {
-			for (i32 k = 0; k < 3; ++k) {
-				if (render_path_raytrace_override_has_rt[i][k]) {
-					char            *name = render_path_raytrace_override_target(i, ch[k]);
-					render_target_t *rt   = any_map_get(render_path_render_targets, name);
-					if (rt != NULL) {
-						gpu_delete_texture(rt->_image);
-						map_delete(render_path_render_targets, name);
-					}
-					render_path_raytrace_override_has_rt[i][k] = false;
-				}
-			}
-		}
+		render_path_raytrace_override_free_all();
+		recreated = true;
+	}
+
+	for (i32 i = count; i < OVERRIDE_MAX; ++i) {
 		for (i32 k = 0; k < 3; ++k) {
-			if (render_path_raytrace_override_scratch_alloc[k]) {
-				char            *name = render_path_raytrace_override_scratch_target(ch[k]);
-				render_target_t *rt   = any_map_get(render_path_render_targets, name);
-				if (rt != NULL) {
-					gpu_delete_texture(rt->_image);
-					map_delete(render_path_render_targets, name);
-				}
-				render_path_raytrace_override_scratch_alloc[k] = false;
+			render_path_raytrace_override_free_rt(i, k);
+		}
+	}
+	for (i32 i = 0; i < count; ++i) {
+		for (i32 k = 0; k < 3; ++k) {
+			if (slot_const[i][k]) {
+				render_path_raytrace_override_free_rt(i, k);
 			}
 		}
+	}
+	for (i32 k = 0; k < 3; ++k) {
+		if (!need_scratch[k] && render_path_raytrace_override_scratch_alloc[k]) {
+			char            *name = render_path_raytrace_override_scratch_target(ch[k]);
+			render_target_t *rt   = any_map_get(render_path_render_targets, name);
+			if (rt != NULL) {
+				gpu_delete_texture(rt->_image);
+				map_delete(render_path_render_targets, name);
+			}
+			render_path_raytrace_override_scratch_alloc[k] = false;
+		}
+	}
+	if (!need_mask) {
 		render_target_t *mask = any_map_get(render_path_render_targets, "raytrace_override_mask");
 		if (mask != NULL) {
 			gpu_delete_texture(mask->_image);
@@ -568,26 +633,19 @@ static bool render_path_raytrace_override_targets(i32 count, bool slot_const[OVE
 			gpu_delete_texture(depth->_image);
 			map_delete(render_path_render_targets, "raytrace_override_depth");
 		}
-		recreated = true;
 	}
+	if (recreated && gpu_cleanup_pending()) {
+		gpu_execute_and_wait();
+		gpu_cleanup();
+	}
+
 	render_path_raytrace_override_format = format;
 	render_path_raytrace_override_width  = width;
 	render_path_raytrace_override_height = height;
 
-	const char ch[3]           = {'a', 'b', 'c'};
-	bool       need_mask       = false;
-	bool       need_scratch[3] = {false, false, false};
-
 	for (i32 i = 0; i < count; ++i) {
-		bool any_textured = !slot_const[i][0] || !slot_const[i][1] || !slot_const[i][2];
-		if (any_textured) {
-			need_mask = true;
-		}
 		for (i32 k = 0; k < 3; ++k) {
 			if (slot_const[i][k]) {
-				if (any_textured) {
-					need_scratch[k] = true;
-				}
 				if (render_path_raytrace_override_const_tex[i][k] == NULL || memcmp(render_path_raytrace_override_const_rgba[i][k], slot_rgba[i][k], 4) != 0) {
 					if (render_path_raytrace_override_const_tex[i][k] != NULL) {
 						gpu_delete_texture(render_path_raytrace_override_const_tex[i][k]);
@@ -1112,6 +1170,7 @@ void render_path_raytrace_raytrace_init(char *shader_name, bool build) {
 	    (render_path_raytrace_sculpt_visible() ||
 	     (!render_path_raytrace_overrides_visible() && !moving && !ops_mesh_merged_partial() && !render_path_raytrace_special_visible()))) {
 		render_path_raytrace_override_count = 0;
+		render_path_raytrace_override_free_all();
 		transform_t *t                      = merged->base->transform;
 		t->scale_world                      = merged->data->scale_pos;
 		transform_build_matrix(t);
