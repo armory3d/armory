@@ -712,8 +712,10 @@ static void path_repaint(slot_layer_t *l) {
 	camera_object_build_mat(scene_camera);
 	render_path_base_draw_gbuffer();
 
-	g_context->pdirty           = 0;
-	g_context->rtdirty          = 1;
+	g_context->pdirty = 0;
+	if (g_context->rtdirty == 0 || g_context->rtdirty == 3) {
+		g_context->rtdirty = 4;
+	}
 	g_context->tool             = _tool;
 	g_context->layer            = _layer;
 	g_context->material         = _material;

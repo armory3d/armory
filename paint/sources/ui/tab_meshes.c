@@ -526,8 +526,11 @@ void tab_meshes_refresh_overrides(slot_material_t *material) {
 		data = o->material;
 	}
 	if (data != NULL) {
-		g_context->ddirty  = 2;
-		g_context->rtdirty = 2;
+		g_context->ddirty = 2;
+		render_path_raytrace_dirty_override_material(mat_index);
+		if (g_context->rtdirty == 0 || g_context->rtdirty == 3) {
+			g_context->rtdirty = 4;
+		}
 	}
 }
 
@@ -1472,8 +1475,10 @@ void tab_meshes_make_preview(mesh_object_t *o) {
 	g_context->material = _material;
 	gpu_delete_texture(mat->image_icon);
 
+	i32 prev_rtdirty = g_context->rtdirty;
 	make_material_parse_mesh_material();
-	g_context->ddirty = _ddirty > 0 ? _ddirty : 0;
+	g_context->rtdirty = prev_rtdirty;
+	g_context->ddirty  = _ddirty > 0 ? _ddirty : 0;
 }
 
 static char *tab_meshes_mesh_info(mesh_object_t *o, i32 i) {

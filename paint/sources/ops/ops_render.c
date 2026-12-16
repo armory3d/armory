@@ -281,8 +281,10 @@ void ops_render_make_material_preview() {
 	scene_world->_->envmap       = _envmap;
 	ops_render_preview_lighting_end();
 
+	i32 prev_rtdirty = g_context->rtdirty;
 	make_material_parse_mesh_material();
-	g_context->ddirty = 0;
+	g_context->rtdirty = prev_rtdirty;
+	g_context->ddirty  = 0;
 }
 
 void ops_render_make_decal_preview() {
@@ -350,8 +352,10 @@ void ops_render_make_decal_preview() {
 	scene_world->_->envmap = _envmap;
 	ops_render_preview_lighting_end();
 
+	i32 prev_rtdirty = g_context->rtdirty;
 	make_material_parse_mesh_material();
-	g_context->ddirty = 1; // Refresh depth for decal paint
+	g_context->rtdirty = prev_rtdirty;
+	g_context->ddirty  = 1; // Refresh depth for decal paint
 }
 
 void ops_render_make_text_preview() {

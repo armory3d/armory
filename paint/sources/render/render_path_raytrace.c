@@ -23,6 +23,8 @@ static i32            render_path_raytrace_override_count  = 0;
 static char          *render_path_raytrace_override_format = NULL;
 static i32            render_path_raytrace_override_width  = 0;
 static i32            render_path_raytrace_override_height = 0;
+static i32            render_path_raytrace_override_frame  = -1;
+static i32            render_path_raytrace_override_dirty_mat = -1; // -1 none, >=0 single material, -2 all
 
 #define ENV_CDF_W 256
 #define ENV_CDF_H 128
@@ -31,10 +33,13 @@ static i32            render_path_raytrace_override_height = 0;
 gpu_texture_t *render_path_raytrace_env_cdf      = NULL;
 static char   *render_path_raytrace_env_cdf_file = NULL;
 
-static u32 render_path_raytrace_grain_mask   = 0; // Geometries rendered as grains, bit per geometry index
-static u32 render_path_raytrace_volume_mask  = 0; // Geometries of smoke and fire, holding the grid and sparks
-static u32 render_path_raytrace_volume_list  = 0; // Their geometry indices, 5 bits each
-static i32 render_path_raytrace_volume_count = 0;
+static u32  render_path_raytrace_grain_mask   = 0; // Geometries rendered as grains, bit per geometry index
+static u32  render_path_raytrace_volume_mask  = 0; // Geometries of smoke and fire, holding the grid and sparks
+static u32  render_path_raytrace_volume_list  = 0; // Their geometry indices, 5 bits each
+static i32  render_path_raytrace_volume_count = 0;
+static u32  render_path_raytrace_matid_mask   = 0; // Geometries with emission or subsurface (bit 22 = overflow for g >= 22)
+static u32  render_path_raytrace_medium_mask  = 0; // Geometries with subsurface medium (bit 22 = overflow for g >= 22)
+static u32  render_path_raytrace_trans_mask   = 0; // Geometries with opacity < 1 (bit 22 = overflow for g >= 22)
 #define VOLUME_MAX 4
 
 // Geometry index as the backend assigns it, one per distinct vertex buffer
@@ -341,17 +346,22 @@ static ui_node_t *render_path_raytrace_material_output_node(slot_material_t *m) 
 	return NULL;
 }
 
-static bool render_path_raytrace_material_has_matid(slot_material_t *m) {
+// Returns bit 0 = emission, bit 1 = subsurface, bit 2 = translucency (opacity < 1 or linked)
+static u32 render_path_raytrace_material_flags(slot_material_t *m) {
 	ui_node_t *out = render_path_raytrace_material_output_node(m);
 	if (out == NULL) {
-		return true;
+		return 7u;
 	}
+	bool linked_opac = false;
 	bool linked_emis = false;
 	bool linked_subs = false;
 	for (i32 l = 0; m->canvas->links != NULL && l < m->canvas->links->length; ++l) {
 		ui_node_link_t *link = m->canvas->links->buffer[l];
 		if (link->to_id == out->id) {
-			if (link->to_socket == 6) {
+			if (link->to_socket == 1) {
+				linked_opac = true;
+			}
+			else if (link->to_socket == 6) {
 				linked_emis = true;
 			}
 			else if (link->to_socket == 8) {
@@ -359,65 +369,66 @@ static bool render_path_raytrace_material_has_matid(slot_material_t *m) {
 			}
 		}
 	}
+	ui_node_socket_t *s_opac = out->inputs->buffer[1];
 	ui_node_socket_t *s_emis = out->inputs->buffer[6];
 	ui_node_socket_t *s_subs = out->inputs->buffer[8];
+	f32               opac   = s_opac->default_value->buffer[0];
 	f32               emis   = s_emis->default_value->buffer[0];
 	f32               subs   = s_subs->default_value->buffer[0];
+	u32               flags  = 0u;
 	if (m->paint_emis && (linked_emis || emis > 0.0f)) {
-		return true;
+		flags |= 1u;
 	}
 	if (m->paint_subs && (linked_subs || subs > 0.0f)) {
-		return true;
+		flags |= 2u;
 	}
-	return false;
+	if (m->paint_opac && (linked_opac || opac < 1.0f)) {
+		flags |= 4u;
+	}
+	return flags;
+}
+
+static u32 render_path_raytrace_painted_layer_flags() {
+	u32 flags = 0u;
+	if (make_material_emis_used) {
+		flags |= 1u;
+	}
+	if (make_material_subs_used) {
+		flags |= 2u;
+	}
+	bool has_paint_layer = false;
+	for (i32 i = 0; i < g_project->_->layers->length; ++i) {
+		slot_layer_t *l = g_project->_->layers->buffer[i];
+		if (!slot_layer_is_visible(l) || slot_layer_is_mask(l) || slot_layer_is_group(l)) {
+			continue;
+		}
+		if (l->fill_material != NULL) {
+			flags |= render_path_raytrace_material_flags(l->fill_material);
+		}
+		else {
+			has_paint_layer = true;
+		}
+	}
+	if (has_paint_layer) {
+		flags |= 4u;
+		for (i32 i = 0; i < g_project->_->materials->length; ++i) {
+			flags |= render_path_raytrace_material_flags(g_project->_->materials->buffer[i]);
+		}
+	}
+	return flags;
+}
+
+static u32 render_path_raytrace_object_flags(mesh_object_t *po, u32 painted_flags) {
+	i32 mat = tab_meshes_get_linked_override(po);
+	if (mat >= 0 && mat < g_project->_->materials->length) {
+		return render_path_raytrace_material_flags(g_project->_->materials->buffer[mat]);
+	}
+	return painted_flags;
 }
 
 // Checks whether any visible geometry in the scene may carry emission or subsurface (matid % 3 != 0)
 static bool render_path_raytrace_scene_has_matid() {
-	bool uses_painted_layers = false;
-	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		mesh_object_t *po = g_project->_->paint_objects->buffer[i];
-		if (!po->base->visible && !mesh_scatter_uses(po)) {
-			continue;
-		}
-		i32 mat = tab_meshes_get_linked_override(po);
-		if (mat >= 0 && mat < g_project->_->materials->length) {
-			if (render_path_raytrace_material_has_matid(g_project->_->materials->buffer[mat])) {
-				return true;
-			}
-		}
-		else {
-			uses_painted_layers = true;
-		}
-	}
-	if (uses_painted_layers) {
-		if (make_material_emis_used || make_material_subs_used) {
-			return true;
-		}
-		bool has_paint_layer = false;
-		for (i32 i = 0; i < g_project->_->layers->length; ++i) {
-			slot_layer_t *l = g_project->_->layers->buffer[i];
-			if (!slot_layer_is_visible(l) || slot_layer_is_mask(l) || slot_layer_is_group(l)) {
-				continue;
-			}
-			if (l->fill_material != NULL) {
-				if (render_path_raytrace_material_has_matid(l->fill_material)) {
-					return true;
-				}
-			}
-			else {
-				has_paint_layer = true;
-			}
-		}
-		if (has_paint_layer) {
-			for (i32 i = 0; i < g_project->_->materials->length; ++i) {
-				if (render_path_raytrace_material_has_matid(g_project->_->materials->buffer[i])) {
-					return true;
-				}
-			}
-		}
-	}
-	return false;
+	return render_path_raytrace_matid_mask != 0u;
 }
 
 // Determines which override output channels (0=base/opac, 1=nor/matid, 2=occ/rough/met) are constant 1x1 values
@@ -727,6 +738,36 @@ static shader_context_t *render_path_raytrace_override_scon(mesh_data_t *data) {
 	return NULL;
 }
 
+static bool render_path_raytrace_override_is_dynamic(mesh_data_t *data, bool include_layers) {
+	shader_context_t *scon = render_path_raytrace_override_scon(data);
+	if (scon == NULL) {
+		return false;
+	}
+	if (scon->texture_units != NULL) {
+		for (i32 i = 0; i < scon->texture_units->length; ++i) {
+			tex_unit_t *tu = scon->texture_units->buffer[i];
+			if (tu != NULL && tu->link != NULL) {
+				if (string_equals(tu->link, "_texocean_shade")) {
+					return true;
+				}
+				if (include_layers && (starts_with(tu->link, "_texpaint") || starts_with(tu->link, "_texblur_") ||
+				                       starts_with(tu->link, "_texwarp_") || starts_with(tu->link, "_texbake_"))) {
+					return true;
+				}
+			}
+		}
+	}
+	if (scon->constants != NULL) {
+		for (i32 i = 0; i < scon->constants->length; ++i) {
+			shader_const_t *sc = scon->constants->buffer[i];
+			if (sc != NULL && sc->link != NULL && (string_equals(sc->link, "_timeline_frame") || string_equals(sc->link, "_time"))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 static void render_path_raytrace_draw_override(i32 slot) {
 	if (render_path_raytrace_override_const[slot][0] && render_path_raytrace_override_const[slot][1] && render_path_raytrace_override_const[slot][2]) {
 		render_path_raytrace_override_dirty[slot] = false;
@@ -761,6 +802,18 @@ static void render_path_raytrace_draw_override(i32 slot) {
 	render_path_raytrace_override_pass = false;
 	array_delete(additional);
 	render_path_raytrace_override_dirty[slot] = false;
+}
+
+void render_path_raytrace_dirty_override_material(i32 mat_index) {
+	if (mat_index < 0) {
+		render_path_raytrace_override_dirty_mat = -2;
+	}
+	else if (render_path_raytrace_override_dirty_mat == -1 || render_path_raytrace_override_dirty_mat == mat_index) {
+		render_path_raytrace_override_dirty_mat = mat_index;
+	}
+	else {
+		render_path_raytrace_override_dirty_mat = -2;
+	}
 }
 
 void render_path_raytrace_draw_overrides(bool all) {
@@ -804,12 +857,21 @@ static void render_path_raytrace_update_overrides() {
 	}
 	bool prev_const[OVERRIDE_MAX][3];
 	memcpy(prev_const, render_path_raytrace_override_const, sizeof(prev_const));
-	bool recreated = render_path_raytrace_override_targets(count, slot_const, slot_rgba);
+	bool recreated                      = render_path_raytrace_override_targets(count, slot_const, slot_rgba);
+	bool frame_changed                  = render_path_raytrace_override_frame != tab_timeline_selected_frame;
+	render_path_raytrace_override_frame = tab_timeline_selected_frame;
+	i32 dirty_mat                       = render_path_raytrace_override_dirty_mat;
+	render_path_raytrace_override_dirty_mat = -1;
 	for (i32 i = 0; i < count; ++i) {
 		// New topology brings new uvs, as for the simulated meshes rebuilt every frame (unused for shared atlas_uv quads)
 		u32  topology   = shared[i] ? 0 : data[i]->_->index_buffer->version;
 		bool const_flip = prev_const[i][0] != slot_const[i][0] || prev_const[i][1] != slot_const[i][1] || prev_const[i][2] != slot_const[i][2];
-		bool changed    = (g_context->rtdirty > 0 && !render_path_raytrace_is_bake) || recreated || const_flip || i >= render_path_raytrace_override_count ||
+		bool mat_dirty  = dirty_mat == -2 || (dirty_mat >= 0 && dirty_mat == material[i]);
+		bool rt_dirty   = !render_path_raytrace_is_bake &&
+		                  ((g_context->rtdirty == 1 || g_context->rtdirty == 2) || mat_dirty ||
+		                   ((g_context->rtdirty == 3 || frame_changed) && render_path_raytrace_override_is_dynamic(data[i], false)) ||
+		                   (g_context->rtdirty == 4 && render_path_raytrace_override_is_dynamic(data[i], true)));
+		bool changed    = rt_dirty || recreated || const_flip || i >= render_path_raytrace_override_count ||
 		                  render_path_raytrace_override_shared[i] != shared[i] || render_path_raytrace_override_material[i] != material[i] ||
 		                  (!shared[i] && (render_path_raytrace_override_data[i] != data[i] || render_path_raytrace_override_topology[i] != topology));
 		render_path_raytrace_override_data[i]     = data[i];
@@ -995,6 +1057,13 @@ static bool render_path_raytrace_overrides_changed() {
 }
 
 void render_path_raytrace_commands(bool use_live_layer) {
+	static i32 render_path_raytrace_last_fast = -1;
+	i32        is_fast                        = config_is_raytrace_fast() ? 1 : 0;
+	if (render_path_raytrace_last_fast != -1 && render_path_raytrace_last_fast != is_fast) {
+		render_path_raytrace_init_shader = true;
+		render_path_raytrace_ready       = false;
+	}
+	render_path_raytrace_last_fast = is_fast;
 	if (render_path_raytrace_ready && !render_path_raytrace_is_bake && render_path_raytrace_overrides_changed()) {
 		render_path_raytrace_ready = false;
 	}
@@ -1005,9 +1074,12 @@ void render_path_raytrace_commands(bool use_live_layer) {
 			render_path_raytrace_is_bake     = false;
 			render_path_raytrace_init_shader = true;
 		}
-		char *mode = config_is_raytrace_fast() ? "core" : "full";
+		bool need_shader = render_path_raytrace_init_shader;
+		char *mode       = config_is_raytrace_fast() ? "core" : "full";
 		render_path_raytrace_raytrace_init(string("raytrace_brute_%s%s", mode, render_path_raytrace_ext), true);
-		render_path_raytrace_last_envmap = NULL;
+		if (need_shader) {
+			render_path_raytrace_last_envmap = NULL;
+		}
 	}
 
 	if (!g_context->envmap_loaded) {
@@ -1036,8 +1108,12 @@ void render_path_raytrace_commands(bool use_live_layer) {
 	}
 	////
 
-	bool is_live = g_config->brush_live && render_path_paint_live_layer_drawn > 0 && render_path_paint_live_layer != NULL;
-	if (g_context->pdirty > 0 || g_context->rtdirty > 0 || is_live) {
+	bool is_live       = g_config->brush_live && render_path_paint_live_layer_drawn > 0 && render_path_paint_live_layer != NULL;
+	bool frame_changed = !rebuilt && render_path_raytrace_override_frame != tab_timeline_selected_frame;
+	if (frame_changed) {
+		render_path_raytrace_override_frame = tab_timeline_selected_frame;
+	}
+	if (g_context->pdirty > 0 || (g_context->rtdirty > 0 && g_context->rtdirty != 3) || is_live) {
 		slot_layer_t  *layer          = g_context->layer;
 		gpu_texture_t *_texpaint      = layer->texpaint;
 		gpu_texture_t *_texpaint_nor  = layer->texpaint_nor;
@@ -1055,8 +1131,40 @@ void render_path_raytrace_commands(bool use_live_layer) {
 			layer->texpaint_nor  = _texpaint_nor;
 			layer->texpaint_pack = _texpaint_pack;
 		}
-		if (g_context->rtdirty > 0 && !rebuilt) {
-			render_path_raytrace_draw_overrides(true);
+		if ((g_context->rtdirty > 0 || frame_changed || render_path_raytrace_override_dirty_mat != -1) && !rebuilt) {
+			i32 dirty_mat                           = render_path_raytrace_override_dirty_mat;
+			render_path_raytrace_override_dirty_mat = -1;
+			if (g_context->rtdirty == 1 || g_context->rtdirty == 2 || dirty_mat == -2) {
+				render_path_raytrace_draw_overrides(true);
+			}
+			else {
+				for (i32 i = 0; i < render_path_raytrace_override_count; ++i) {
+					bool mat_dirty = dirty_mat >= 0 && dirty_mat == render_path_raytrace_override_material[i];
+					if (mat_dirty || render_path_raytrace_override_is_dynamic(render_path_raytrace_override_data[i], g_context->rtdirty == 4)) {
+						render_path_raytrace_override_dirty[i] = true;
+					}
+				}
+				render_path_raytrace_draw_overrides(false);
+			}
+		}
+		g_context->rtdirty = 0;
+	}
+	else if (g_context->rtdirty == 3 || frame_changed || render_path_raytrace_override_dirty_mat != -1) {
+		if (!rebuilt) {
+			i32 dirty_mat                           = render_path_raytrace_override_dirty_mat;
+			render_path_raytrace_override_dirty_mat = -1;
+			if (dirty_mat == -2) {
+				render_path_raytrace_draw_overrides(true);
+			}
+			else {
+				for (i32 i = 0; i < render_path_raytrace_override_count; ++i) {
+					bool mat_dirty = dirty_mat >= 0 && dirty_mat == render_path_raytrace_override_material[i];
+					if (mat_dirty || ((g_context->rtdirty == 3 || frame_changed) && render_path_raytrace_override_is_dynamic(render_path_raytrace_override_data[i], false))) {
+						render_path_raytrace_override_dirty[i] = true;
+					}
+				}
+				render_path_raytrace_draw_overrides(false);
+			}
 		}
 		g_context->rtdirty = 0;
 	}
@@ -1129,6 +1237,9 @@ void render_path_raytrace_commands(bool use_live_layer) {
 	render_path_raytrace_f32a->buffer[30] = powf(color_get_bb(render_path_raytrace_fog_color) / 255.0f, 2.2f);
 	render_path_raytrace_f32a->buffer[31] = render_path_raytrace_fog_density;
 	render_path_raytrace_f32a->buffer[32] = render_path_raytrace_focus;
+	render_path_raytrace_f32a->buffer[33] = (f32)render_path_raytrace_matid_mask;
+	render_path_raytrace_f32a->buffer[34] = (f32)render_path_raytrace_medium_mask;
+	render_path_raytrace_f32a->buffer[35] = (f32)render_path_raytrace_trans_mask;
 
 	if (render_path_base_buf_swapped) {
 		render_path_base_swap_buf("buf");
@@ -1162,7 +1273,12 @@ void render_path_raytrace_raytrace_init(char *shader_name, bool build) {
 	render_path_raytrace_volume_mask    = 0;
 	render_path_raytrace_volume_list    = 0;
 	render_path_raytrace_volume_count   = 0;
+	render_path_raytrace_matid_mask     = 0;
+	render_path_raytrace_medium_mask    = 0;
+	render_path_raytrace_trans_mask     = 0;
 	render_path_raytrace_geometry_count = 0;
+
+	u32 painted_flags = render_path_raytrace_painted_layer_flags();
 
 	mesh_object_t *merged = g_context->merged_object;
 	bool           moving = render_path_raytrace_moving || tab_timeline_playing;
@@ -1175,6 +1291,15 @@ void render_path_raytrace_raytrace_init(char *shader_name, bool build) {
 		t->scale_world                      = merged->data->scale_pos;
 		transform_build_matrix(t);
 		_gpu_raytrace_as_add(merged->data->_->vertex_buffer, merged->data->_->index_buffer, t->world_unpack, NULL);
+		if (painted_flags & 3u) {
+			render_path_raytrace_matid_mask |= 1u;
+		}
+		if (painted_flags & 2u) {
+			render_path_raytrace_medium_mask |= 1u;
+		}
+		if (painted_flags & 4u) {
+			render_path_raytrace_trans_mask |= 1u;
+		}
 	}
 	else {
 		render_path_raytrace_update_overrides();
@@ -1190,6 +1315,17 @@ void render_path_raytrace_raytrace_init(char *shader_name, bool build) {
 				}
 				if (g >= 0 && render_path_raytrace_add_volume(po, g)) {
 					continue;
+				}
+				u32 flags = render_path_raytrace_object_flags(po, painted_flags);
+				u32 bit   = g >= 0 ? (1u << g) : (1u << 22);
+				if (flags & 3u) {
+					render_path_raytrace_matid_mask |= bit;
+				}
+				if (flags & 2u) {
+					render_path_raytrace_medium_mask |= bit;
+				}
+				if (flags & 4u) {
+					render_path_raytrace_trans_mask |= bit;
 				}
 			}
 			i32 slot = render_path_raytrace_override_slot(po->data);
@@ -1210,6 +1346,25 @@ void render_path_raytrace_raytrace_init(char *shader_name, bool build) {
 				textures[2] = render_path_raytrace_override_texture(slot, 'c');
 			}
 			_gpu_raytrace_as_add(po->data->_->vertex_buffer, po->data->_->index_buffer, po->base->transform->world_unpack, textures);
+		}
+		if (mesh_scatter_has_visible()) {
+			for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+				mesh_object_t *po = g_project->_->paint_objects->buffer[i];
+				if (!po->base->visible && mesh_scatter_uses(po) && po->data->_->index_buffer->count > 0) {
+					i32 g     = render_path_raytrace_geometry_index(po->data->_->vertex_buffer);
+					u32 flags = render_path_raytrace_object_flags(po, painted_flags);
+					u32 bit   = g >= 0 ? (1u << g) : (1u << 22);
+					if (flags & 3u) {
+						render_path_raytrace_matid_mask |= bit;
+					}
+					if (flags & 2u) {
+						render_path_raytrace_medium_mask |= bit;
+					}
+					if (flags & 4u) {
+						render_path_raytrace_trans_mask |= bit;
+					}
+				}
+			}
 		}
 		mesh_scatter_raytrace_add(render_path_raytrace_override_slot, render_path_raytrace_override_texture, render_path_raytrace_is_bake);
 	}

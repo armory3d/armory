@@ -383,7 +383,8 @@ static void layers_update_fill_layers_internal(bool reparse_paint, bool dilate) 
 	}
 
 	if (has_fill_layer || has_fill_mask) {
-		current     = _draw_current;
+		i32         prev_rtdirty = g_context->rtdirty;
+		current                  = _draw_current;
 		bool in_use = gpu_in_use;
 		if (in_use)
 			draw_end();
@@ -444,7 +445,7 @@ static void layers_update_fill_layers_internal(bool reparse_paint, bool dilate) 
 		}
 		g_context->pdirty               = 0;
 		g_context->ddirty               = 2;
-		g_context->rtdirty              = 1;
+		g_context->rtdirty              = (prev_rtdirty == 0 || prev_rtdirty == 3) ? 4 : prev_rtdirty;
 		g_context->layers_preview_dirty = true;
 		if (in_use)
 			draw_begin(current, false, 0);

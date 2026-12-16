@@ -444,8 +444,10 @@ static void tab_timeline_tween_sculpt(gpu_texture_t *dst, gpu_texture_t *from, g
 }
 
 static void tab_timeline_layers_dirty() {
-	g_context->ddirty               = 2;
-	g_context->rtdirty              = 1;
+	g_context->ddirty = 2;
+	if (g_context->rtdirty == 0 || g_context->rtdirty == 3) {
+		g_context->rtdirty = 4;
+	}
 	g_context->layers_preview_dirty = true;
 }
 

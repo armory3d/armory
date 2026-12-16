@@ -1458,6 +1458,7 @@ float                  render_path_raytrace_half_to_float(uint16_t h);
 void                   render_path_raytrace_raytrace_init(char *shader_name, bool build);
 char                  *render_path_raytrace_override_depth(i32 width, i32 height);
 void                   render_path_raytrace_draw_overrides(bool all);
+void                   render_path_raytrace_dirty_override_material(i32 mat_index);
 void                   render_path_raytrace_draw(bool use_live_layer);
 node_shader_context_t *sculpt_make_sculpt_run(material_t *data);
 void                   sculpt_make_mesh_run(node_shader_t *kong, slot_layer_t_array_t *sculpt_layers, i32_array_t *sculpt_indices);

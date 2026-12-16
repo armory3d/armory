@@ -805,8 +805,10 @@ static void sim_world_show(i32 frame) {
 		}
 	}
 	if (any_ocean) {
-		g_context->rtdirty = 1;
-		g_context->ddirty  = 2;
+		if (g_context->rtdirty == 0) {
+			g_context->rtdirty = 3;
+		}
+		g_context->ddirty = 2;
 	}
 	nodes_mesh_request_refresh();
 	sim_shown = frame;

@@ -1998,8 +1998,10 @@ void script_material_update(void) {
 		ui_header_handle->redraws = 2;
 	}
 	ui_dock_redraw(1);
-	g_context->ddirty  = 2;
-	g_context->rtdirty = 1;
+	g_context->ddirty = 2;
+	if (g_context->rtdirty == 0 || g_context->rtdirty == 3) {
+		g_context->rtdirty = 4;
+	}
 }
 
 string_array_t *script_shape_list(void) {
