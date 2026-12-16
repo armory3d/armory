@@ -110,6 +110,7 @@ static void run(void) {
 	}
 
 	printf("Compiling...\n");
+	fflush(stdout);
 	char *target = goptions.target;
 	int   status;
 	if (strcmp(target, "linux") == 0 || strcmp(target, "wasm") == 0 || strcmp(goptions.ccompiler, "tcc") == 0) {

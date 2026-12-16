@@ -171,6 +171,7 @@ char *path_slashes(char *p); // Backslashes to forward slashes
 
 bool         fs_exists(char *p);
 bool         fs_isdir(char *p);
+bool         fs_islink(char *p);
 double       fs_mtime(char *p); // Milliseconds
 any_array_t *fs_readdir(char *p);
 char        *fs_readfile(char *p, int *size);

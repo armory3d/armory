@@ -352,6 +352,16 @@ bool fs_isdir(char *p) {
 	return stat(p, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
 }
 
+bool fs_islink(char *p) {
+#if defined(_WIN32)
+	(void)p;
+	return false;
+#else
+	struct stat st;
+	return lstat(p, &st) == 0 && S_ISLNK(st.st_mode);
+#endif
+}
+
 double fs_mtime(char *p) {
 	struct stat st;
 	if (stat(p, &st) != 0) {

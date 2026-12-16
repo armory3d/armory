@@ -103,7 +103,7 @@ static void search_files_in(project_t *project, char *current) {
 			continue;
 		}
 		char *dir = path_join(current, d);
-		if (!fs_isdir(dir)) {
+		if (!fs_isdir(dir) || fs_islink(dir)) {
 			continue;
 		}
 		search_files_in(project, dir);
@@ -114,20 +114,30 @@ void project_search_files(project_t *project) {
 	for (int i = 0; i < project->subprojects->length; ++i) {
 		project_search_files(project->subprojects->buffer[i]);
 	}
+	any_array_t *searched = list_create();
+	any_array_push(searched, path_resolve(project->basedir));
 	search_files_in(project, project->basedir);
 	for (int i = 0; i < project->includes->length; ++i) {
 		char *include = project->includes->buffer[i];
 		if (path_isabs(include) && strstr(include, "**") != NULL) {
-			int star = str_index_of(include, "**");
-			int end  = str_last_index_of(path_slashes(js_substring(include, 0, star)), "/");
-			search_files_in(project, js_substring(include, 0, end));
+			int   star = str_index_of(include, "**");
+			int   end  = str_last_index_of(path_slashes(js_substring(include, 0, star)), "/");
+			char *root = path_resolve(js_substring(include, 0, end));
+			if (!list_contains(searched, root)) {
+				any_array_push(searched, root);
+				search_files_in(project, root);
+			}
 		}
 		if (starts_with(include, "../")) {
 			char *start = "../";
-			while (starts_with(include, start)) {
+			while (starts_with(include, string("%s../", start))) {
 				start = string("%s../", start);
 			}
-			search_files_in(project, path_resolve(project->basedir, start));
+			char *root = path_resolve(project->basedir, start);
+			if (!list_contains(searched, root)) {
+				any_array_push(searched, root);
+				search_files_in(project, root);
+			}
 		}
 	}
 }
