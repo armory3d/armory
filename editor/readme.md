@@ -1,4 +1,4 @@
-![](https://armory3d.com/img/git.jpg)
+![](https://armory3d.com/img/git2.jpg)
 
 armory3d
 ==============
