@@ -2255,20 +2255,10 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 
 #ifndef _FULL
 #ifdef _ENV_SAMPLING
-		if (i == 0 && f >= specular_chance) {
-			float p_rr0 = clamp(sqrt(max(max(throughput.r, throughput.g), throughput.b)), 0.3, 1.0);
-			if (p_rr0 < 1.0) {
-				float u_rr0 = rnd(px, sample_index, 15, cache, frame);
-				if (u_rr0 > p_rr0) {
-					break;
-				}
-				throughput *= (1.0 / p_rr0);
-			}
-		}
 		if (i == 1) {
 			float p_rr = clamp(max(max(throughput.r, throughput.g), throughput.b), 0.1, 0.95);
 			if (p_rr < 0.95) {
-				float u_rr = warp_rr_u(px, sample_index, dim_base + 577, frame);
+				float u_rr = hash_unorm(pixel_hash(px, sample_index, dim_base + 577));
 				if (u_rr > p_rr) {
 					break;
 				}
@@ -2283,7 +2273,17 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 		if (scatters == 1) {
 			float p_rr1 = clamp(sqrt(max(max(throughput.r, throughput.g), throughput.b)), 0.25, 1.0);
 			if (p_rr1 < 1.0) {
-				float u_rr1 = warp_rr_u(px, sample_index, i + 577, frame);
+				float u_rr1;
+#ifdef _SUBSURFACE
+				if (medium_depth > 0) {
+					u_rr1 = warp_rr_u(px, sample_index, i + 577, frame);
+				}
+				else {
+					u_rr1 = rnd(px, sample_index, dim_base + DIM_RR, cache, frame);
+				}
+#else
+				u_rr1 = rnd(px, sample_index, dim_base + DIM_RR, cache, frame);
+#endif
 				if (u_rr1 > p_rr1) {
 					break;
 				}
@@ -2291,7 +2291,23 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 			}
 		}
 		else if (scatters >= rr_start) {
-			float rr = roulette(throughput, warp_rr_u(px, sample_index, i + 1, frame));
+			float u_rr;
+#ifdef _SUBSURFACE
+			if (scatters == rr_start && medium_depth == 0) {
+				u_rr = rnd(px, sample_index, dim_base + DIM_PER_BOUNCE + DIM_RR, cache, frame);
+			}
+			else {
+				u_rr = warp_rr_u(px, sample_index, i + 1, frame);
+			}
+#else
+			if (scatters == rr_start) {
+				u_rr = rnd(px, sample_index, dim_base + DIM_PER_BOUNCE + DIM_RR, cache, frame);
+			}
+			else {
+				u_rr = warp_rr_u(px, sample_index, i + 1, frame);
+			}
+#endif
+			float rr = roulette(throughput, u_rr);
 			if (rr == 0.0) {
 				break;
 			}
