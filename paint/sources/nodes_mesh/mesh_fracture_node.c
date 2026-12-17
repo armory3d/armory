@@ -31,6 +31,8 @@ typedef struct mesh_fracture {
 	f32    shrink;
 	f32    roughness;
 	f32    debris;
+	f32    shift;
+	f32    dir;
 	f32    mcx; // Center xy
 	f32    mcy;
 	f32    bmin[3];
@@ -213,9 +215,13 @@ static void fracture_sphere_world(mesh_fracture_t *fr, i32 b, i32 i, f32 *o) {
 
 // Breaks chunk p off
 static void fracture_release(mesh_fracture_t *fr, i32 p) {
-	f32 *st = fr->st;
-	f32 *s  = st + p * FRACTURE_BS;
-	s[13]   = 1.0f;
+	f32 *st    = fr->st;
+	f32 *s     = st + p * FRACTURE_BS;
+	f32  sh    = fmaxf(fr->shift, 0.0f);
+	f32  s01   = fminf(sh, 1.0f);
+	f32  dir_x = fr->lean_ax[1];
+	f32  dir_y = -fr->lean_ax[0];
+	s[13]      = 1.0f;
 
 	// Debris spawns at its parent's current world pose + offset (hugging the crushing exterior seam!)
 	bool is_debris = p >= fr->np_main;
@@ -230,8 +236,10 @@ static void fracture_release(mesh_fracture_t *fr, i32 p) {
 		s[2] = ps[2] + wo[2];
 		f32 pox = s[0] - fr->mcx, poy = s[1] - fr->mcy;
 		f32 pol = fmaxf(sqrtf(pox * pox + poy * poy), 0.001f);
-		s[0] += (pox / pol) * fr->rad[p] * 0.65f;
-		s[1] += (poy / pol) * fr->rad[p] * 0.65f;
+		f32 dox = (pox / pol) * (1.0f - s01) + dir_x * s01;
+		f32 doy = (poy / pol) * (1.0f - s01) + dir_y * s01;
+		s[0] += dox * fr->rad[p] * 0.65f;
+		s[1] += doy * fr->rad[p] * 0.65f;
 		if (s[2] < fr->bmin[2] + fr->rad[p]) {
 			s[2] = fr->bmin[2] + fr->rad[p];
 		}
@@ -249,30 +257,43 @@ static void fracture_release(mesh_fracture_t *fr, i32 p) {
 
 	f32 ox = s[0] - fr->mcx, oy = s[1] - fr->mcy;
 	f32 ol = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
+	f32 hz = fmaxf(fr->bmax[2] - fr->bmin[2], 0.01f);
+	f32 zn = fminf(fmaxf((s[2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
 	f32 bs = fr->blast * (0.35f + 0.75f * fracture_rnd(fr, p * 7.77f + 3.0f));
 	if (is_debris) {
 		bs = fr->blast * (0.28f + 0.95f * fracture_rnd(fr, p * 3.71f + 1.0f));
 	}
+	f32 rx      = (ox / ol) * (1.0f - s01) + dir_x * s01;
+	f32 ry      = (oy / ol) * (1.0f - s01) + dir_y * s01;
+	f32 shift_v = sh * sqrtf(hz) * (0.35f + 0.85f * zn) * (0.75f + 0.5f * fracture_rnd(fr, p * 4.91f + 13.0f));
 	if (fr->mode == FRACTURE_MODE_SOLID && fr->collapse == FRACTURE_COLLAPSE_BOTTOM) {
 		f32 vx_in = s[7], vy_in = s[8], vz_in = s[9];
-		s[7] = vx_in + ox / ol * bs + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * fr->blast * 0.42f;
-		s[8] = vy_in + oy / ol * bs + (fracture_rnd(fr, p * 4.71f + 5.0f) - 0.5f) * fr->blast * 0.42f;
+		s[7] = vx_in + rx * bs + dir_x * shift_v + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * fr->blast * 0.42f;
+		s[8] = vy_in + ry * bs + dir_y * shift_v + (fracture_rnd(fr, p * 4.71f + 5.0f) - 0.5f) * fr->blast * 0.42f;
 		s[9] = vz_in + (is_debris ? fr->blast * (0.22f * fracture_rnd(fr, p * 9.13f + 6.0f) - 0.25f)
 		                          : -fr->blast * 0.12f * fracture_rnd(fr, p * 9.13f + 6.0f));
 	}
 	else {
-		s[7] = ox / ol * bs + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * fr->blast * 0.5f;
-		s[8] = oy / ol * bs + (fracture_rnd(fr, p * 4.71f + 5.0f) - 0.5f) * fr->blast * 0.5f;
+		s[7] = rx * bs + dir_x * shift_v + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * fr->blast * 0.5f;
+		s[8] = ry * bs + dir_y * shift_v + (fracture_rnd(fr, p * 4.71f + 5.0f) - 0.5f) * fr->blast * 0.5f;
 		s[9] = fr->blast * 0.5f * fracture_rnd(fr, p * 9.13f + 6.0f);
+	}
+	if (s01 > 0.0f) {
+		f32 fwd = s[7] * dir_x + s[8] * dir_y;
+		if (fwd < 0.0f) {
+			s[7] -= dir_x * fwd * s01;
+			s[8] -= dir_y * fwd * s01;
+		}
 	}
 	f32 sp = fr->spin * (0.8f + 2.2f * fracture_rnd(fr, p * 3.3f + 10.0f));
 	if (is_debris) {
 		sp *= 2.4f;
 	}
-	f32 tx = -oy / ol, ty = ox / ol;
-	s[10] = tx * sp * 0.38f + (fracture_rnd(fr, p * 6.1f + 7.0f) - 0.5f) * sp;
-	s[11] = ty * sp * 0.38f + (fracture_rnd(fr, p * 8.3f + 8.0f) - 0.5f) * sp;
-	s[12] = (fracture_rnd(fr, p * 1.9f + 9.0f) - 0.5f) * sp;
+	f32 tx = (-oy / ol) * (1.0f - s01) + fr->lean_ax[0] * s01;
+	f32 ty = (ox / ol) * (1.0f - s01) + fr->lean_ax[1] * s01;
+	s[10]  = tx * sp * 0.38f + (fracture_rnd(fr, p * 6.1f + 7.0f) - 0.5f) * sp;
+	s[11]  = ty * sp * 0.38f + (fracture_rnd(fr, p * 8.3f + 8.0f) - 0.5f) * sp;
+	s[12]  = (fracture_rnd(fr, p * 1.9f + 9.0f) - 0.5f) * sp;
 }
 
 static void fracture_update_kinematic_upper(mesh_fracture_t *fr, i32 frame, f32 dt) {
@@ -309,19 +330,24 @@ static void fracture_update_kinematic_upper(mesh_fracture_t *fr, i32 frame, f32 
 	else {
 		fr->drop_vz *= 0.85f;
 	}
-	// Subtle structural lean as one side yields slightly earlier (max ~4 degrees)
-	fr->lean_ang = 0.068f * prog * prog;
+	// Structural lean & horizontal shift as one side yields earlier (default ~4 degrees, stronger when Shift > 0)
+	f32 sh        = fmaxf(fr->shift, 0.0f);
+	f32 s01       = fminf(sh, 1.0f);
+	f32 dir_x     = fr->lean_ax[1];
+	f32 dir_y     = -fr->lean_ax[0];
+	fr->lean_ang  = fminf((0.068f + 0.42f * sh) * prog * prog, 1.0f);
+	f32 lat_shift = hz * 0.45f * sh * prog * prog;
 
 	f32 qlean[4];
 	fracture_qaxis(fr->lean_ax[0], fr->lean_ax[1], 0.0f, fr->lean_ang, qlean);
-	f32 pivot[3] = {fr->mcx, fr->mcy, fr->bmin[2] + hz * 0.35f};
+	f32 pivot[3] = {fr->mcx, fr->mcy, fr->bmin[2] + hz * (0.35f - 0.29f * s01)};
 
 	for (i32 p = 0; p < fr->np_main; p++) {
 		f32 *s = fr->st + p * FRACTURE_BS;
 		if (s[13] > 0.5f) {
 			continue; // Already released
 		}
-		// Rigid-body motion of the descending, slightly leaning upper building
+		// Rigid-body motion of the descending, leaning upper building
 		f32 rx = fr->pc[p * 4] - pivot[0];
 		f32 ry = fr->pc[p * 4 + 1] - pivot[1];
 		f32 rz = fr->pc[p * 4 + 2] - pivot[2];
@@ -338,8 +364,8 @@ static void fracture_update_kinematic_upper(mesh_fracture_t *fr, i32 frame, f32 
 		}
 		f32 *cd   = fr->crack_dir + p * 6;
 		f32  csep = hz * 0.011f * cfac;
-		f32  nx   = pivot[0] + ro[0] + cd[0] * csep;
-		f32  ny   = pivot[1] + ro[1] + cd[1] * csep;
+		f32  nx   = pivot[0] + ro[0] + dir_x * lat_shift + cd[0] * csep;
+		f32  ny   = pivot[1] + ro[1] + dir_y * lat_shift + cd[1] * csep;
 		f32  nz   = pivot[2] + ro[2] - fr->drop_z + cd[2] * csep;
 		// Clamp above floor
 		f32 minz = fr->bmin[2] + fr->rad[p] * 0.35f;
@@ -1876,12 +1902,23 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 	fr->st        = calloc(np * FRACTURE_BS, sizeof(f32));
 	fr->t0        = malloc(sizeof(f32) * np);
 	fr->crack_dir = malloc(sizeof(f32) * np_main * 6);
-	f32 lean_a    = fracture_rnd(fr, 91.7f) * 6.28318f;
-	fr->lean_ax[0] = cosf(lean_a);
-	fr->lean_ax[1] = sinf(lean_a);
-	// Asymmetry direction perpendicular to lean axis so lower side yields slightly earlier
+	f32 sh        = fmaxf(fr->shift, 0.0f);
+	f32 s01       = fminf(sh, 1.0f);
+	if (sh > 0.0f) {
+		f32 rad        = fr->dir * (3.14159265f / 180.0f);
+		fr->lean_ax[0] = -sinf(rad);
+		fr->lean_ax[1] = cosf(rad);
+	}
+	else {
+		f32 lean_a     = fracture_rnd(fr, 91.7f) * 6.28318f;
+		fr->lean_ax[0] = cosf(lean_a);
+		fr->lean_ax[1] = sinf(lean_a);
+	}
+	// Asymmetry direction perpendicular to lean axis so target side yields earlier
 	f32 asym_x = -fr->lean_ax[1];
 	f32 asym_y = fr->lean_ax[0];
+	f32 dir_x  = fr->lean_ax[1];
+	f32 dir_y  = -fr->lean_ax[0];
 	f32 max_r  = fmaxf(sqrtf(hx * hx + hy * hy) * 0.5f, 0.01f);
 
 	for (i32 p = 0; p < np_main; p++) {
@@ -1890,26 +1927,37 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		s[1]   = fr->pc[p * 4 + 1];
 		s[2]   = fr->pc[p * 4 + 2];
 		s[6]   = 1.0f;
-		f32 zn = fminf(fmaxf((fr->pc[p * 4 + 2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
-		f32 ox = fr->pc[p * 4] - fr->mcx, oy = fr->pc[p * 4 + 1] - fr->mcy;
-		f32 ol = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
+		f32 zn  = fminf(fmaxf((fr->pc[p * 4 + 2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
+		f32 ox  = fr->pc[p * 4] - fr->mcx, oy = fr->pc[p * 4 + 1] - fr->mcy;
+		f32 ol  = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
+		f32 lat = 0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r);
+		lat     = fminf(fmaxf(lat, 0.0f), 1.0f);
 		if (fr->collapse == FRACTURE_COLLAPSE_BOTTOM) {
-			f32 lat = 0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r);
-			lat     = fminf(fmaxf(lat, 0.0f), 1.0f);
 			// Bottom-up progressive crush: columns/base fail first, upper stories last
-			fr->t0[p] = fr->start + fr->spread * (0.72f * powf(zn, 0.85f) + 0.16f * lat + 0.12f * fracture_rnd(fr, p * 5.31f + 2.0f));
+			f32 wz    = 0.72f - 0.30f * s01;
+			f32 wlat  = 0.16f + 0.32f * s01;
+			f32 wrnd  = 0.12f - 0.02f * s01;
+			fr->t0[p] = fr->start + fr->spread * (wz * powf(zn, 0.85f) + wlat * lat + wrnd * fracture_rnd(fr, p * 5.31f + 2.0f));
 		}
 		else if (fr->collapse == FRACTURE_COLLAPSE_RADIAL) {
 			f32 rn    = fminf(ol / max_r, 1.0f);
-			fr->t0[p] = fr->start + fr->spread * (0.75f * rn + 0.25f * fracture_rnd(fr, p * 5.31f + 2.0f));
+			f32 wr    = 0.75f - 0.30f * s01;
+			f32 wlat  = 0.35f * s01;
+			f32 wrnd  = 0.25f - 0.05f * s01;
+			fr->t0[p] = fr->start + fr->spread * (wr * rn + wlat * lat + wrnd * fracture_rnd(fr, p * 5.31f + 2.0f));
 		}
 		else {
-			fr->t0[p] = fr->start + fr->spread * (0.35f * fracture_rnd(fr, p * 5.31f + 2.0f) + 0.65f * (1.0f - zn));
+			f32 wz    = 0.65f - 0.25f * s01;
+			f32 wlat  = 0.35f * s01;
+			f32 wrnd  = 0.35f - 0.10f * s01;
+			fr->t0[p] = fr->start + fr->spread * (wrnd * fracture_rnd(fr, p * 5.31f + 2.0f) + wz * (1.0f - zn) + wlat * lat);
 		}
 		// Pre-crack outward/downward opening direction & micro-tilt axis
 		f32 *cd = fr->crack_dir + p * 6;
-		cd[0]   = ox / ol * (0.4f + 0.6f * fracture_rnd(fr, p * 2.7f + 5.0f)) + (fracture_rnd(fr, p * 6.3f + 1.0f) - 0.5f) * 0.4f;
-		cd[1]   = oy / ol * (0.4f + 0.6f * fracture_rnd(fr, p * 4.1f + 6.0f)) + (fracture_rnd(fr, p * 8.9f + 2.0f) - 0.5f) * 0.4f;
+		f32  cx = (ox / ol) * (1.0f - s01) + dir_x * s01;
+		f32  cy = (oy / ol) * (1.0f - s01) + dir_y * s01;
+		cd[0]   = cx * (0.4f + 0.6f * fracture_rnd(fr, p * 2.7f + 5.0f)) + (fracture_rnd(fr, p * 6.3f + 1.0f) - 0.5f) * 0.4f * (1.0f - 0.5f * s01);
+		cd[1]   = cy * (0.4f + 0.6f * fracture_rnd(fr, p * 4.1f + 6.0f)) + (fracture_rnd(fr, p * 8.9f + 2.0f) - 0.5f) * 0.4f * (1.0f - 0.5f * s01);
 		cd[2]   = -(0.3f + 0.7f * fracture_rnd(fr, p * 3.9f + 7.0f));
 		f32 ax  = fracture_rnd(fr, p * 7.1f + 8.0f) - 0.5f;
 		f32 ay  = fracture_rnd(fr, p * 5.9f + 9.0f) - 0.5f;
@@ -1948,6 +1996,8 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 	f32 seed      = fracture_input(node, 8, 1.0f);
 	f32 roughness = fracture_input(node, 9, 0.35f);
 	f32 debris    = fracture_input(node, 10, 0.5f);
+	f32 shift     = fmaxf(fracture_input(node, 11, 0.0f), 0.0f);
+	f32 dir       = fracture_input(node, 12, 0.0f);
 	// Backward compatibility: older .arm nodes without Mode/Collapse buttons default to Shell + Top Down
 	i32 mode     = fracture_button(node, 0, FRACTURE_MODE_SHELL);
 	i32 collapse = fracture_button(node, 1, FRACTURE_COLLAPSE_TOP);
@@ -1970,6 +2020,8 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 	fr->seed            = seed;
 	fr->roughness       = roughness;
 	fr->debris          = debris;
+	fr->shift           = shift;
+	fr->dir             = dir;
 
 	f32 *ip = in->pos;
 	f32  bmin[3] = {1e9f, 1e9f, 1e9f};
@@ -2191,6 +2243,18 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 
 		fr->st = calloc(np * FRACTURE_BS, sizeof(f32));
 		fr->t0 = malloc(sizeof(f32) * np);
+		f32 sh  = fmaxf(fr->shift, 0.0f);
+		f32 s01 = fminf(sh, 1.0f);
+		if (sh > 0.0f) {
+			f32 rad        = fr->dir * (3.14159265f / 180.0f);
+			fr->lean_ax[0] = -sinf(rad);
+			fr->lean_ax[1] = cosf(rad);
+		}
+		f32 asym_x = -fr->lean_ax[1];
+		f32 asym_y = fr->lean_ax[0];
+		f32 hx     = fmaxf(bmax[0] - bmin[0], 0.001f);
+		f32 hy     = fmaxf(bmax[1] - bmin[1], 0.001f);
+		f32 max_r  = fmaxf(sqrtf(hx * hx + hy * hy) * 0.5f, 0.01f);
 		for (i32 p = 0; p < np; p++) {
 			f32 *s    = fr->st + p * FRACTURE_BS;
 			s[0]      = pc[p * 4];
@@ -2198,7 +2262,12 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 			s[2]      = pc[p * 4 + 2];
 			s[6]      = 1.0f;
 			f32 zn    = (pc[p * 4 + 2] - bmin[2]) / hz;
-			fr->t0[p] = start + spread * (0.35f * fracture_rnd(fr, p * 5.31f + 2.0f) + 0.65f * (collapse == FRACTURE_COLLAPSE_BOTTOM ? zn : (1.0f - zn)));
+			f32 ox    = pc[p * 4] - fr->mcx, oy = pc[p * 4 + 1] - fr->mcy;
+			f32 lat   = fminf(fmaxf(0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r), 0.0f), 1.0f);
+			f32 wz    = 0.65f - 0.25f * s01;
+			f32 wlat  = 0.35f * s01;
+			f32 wrnd  = 0.35f - 0.10f * s01;
+			fr->t0[p] = start + spread * (wrnd * fracture_rnd(fr, p * 5.31f + 2.0f) + wz * (collapse == FRACTURE_COLLAPSE_BOTTOM ? zn : (1.0f - zn)) + wlat * lat);
 		}
 
 		free(ta);
@@ -2715,6 +2784,8 @@ void mesh_fracture_node_init() {
 	nodes_mesh_def_value(n, _tr("Seed"), 1, 0, 100, 1);
 	nodes_mesh_def_value(n, _tr("Roughness"), 0.35, 0.0, 1.0, 100);
 	nodes_mesh_def_value(n, _tr("Debris"), 0.5, 0.0, 1.0, 100);
+	nodes_mesh_def_value(n, _tr("Shift"), 0.0, 0.0, 2.0, 100);
+	nodes_mesh_def_value(n, _tr("Direction"), 0.0, 0.0, 360.0, 10);
 	nodes_mesh_def_button(n, _tr("Mode"), "ENUM", 0, "Solid\nShell");
 	nodes_mesh_def_button(n, _tr("Collapse"), "ENUM", 0, "Bottom Up\nTop Down\nRadial");
 	any_map_set(nodes_mesh_node_evals, "MESH_FRACTURE", mesh_fracture_node_eval);
