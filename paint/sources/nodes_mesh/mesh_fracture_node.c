@@ -2567,6 +2567,121 @@ i32 mesh_fracture_collide(mesh_fracture_t *fr, vec4_t *pos, f32 radius, physics_
 	return any;
 }
 
+#define FRACTURE_ASM_MAX_THREADS 16
+
+typedef struct {
+	mesh_fracture_t *fr;
+	f32             *frm;
+	i32             *v_off;
+	i32             *i_off;
+	f32             *op;
+	f32             *on;
+	f32             *ot;
+	u32             *oi;
+	mat4_t           inv_m;
+	mat4_t           nm;
+	i32              frame;
+	i32              p_begin;
+	i32              p_end;
+	bool             need_norm;
+} fracture_asm_job_t;
+
+static void fracture_asm_worker(void *arg) {
+	fracture_asm_job_t *job    = (fracture_asm_job_t *)arg;
+	mesh_fracture_t    *fr     = job->fr;
+	f32                *frm    = job->frm;
+	f32                 shrink = fr->shrink;
+	const f32          *im     = job->inv_m.m;
+	const f32          *nm     = job->nm.m;
+	bool                nn     = job->need_norm;
+	for (i32 p = job->p_begin; p < job->p_end; p++) {
+		i32 vo = job->v_off[p];
+		if (vo < 0) {
+			continue;
+		}
+		f32 *r  = frm + p * FRACTURE_PS;
+		i32  vs = fr->cv_start[p], ve = fr->cv_start[p + 1];
+		i32  is = fr->ci_start[p], ie = fr->ci_start[p + 1];
+		f32  sh = p < fr->np_main ? shrink : 1.0f;
+		f32  jx = 0.0f, jy = 0.0f, jz = 0.0f;
+		if (p < fr->np_main && r[7] < 0.5f) {
+			f32 pre = fr->t0[p] - job->frame;
+			if (pre > 0.0f && pre < 10.0f) {
+				f32 amp = 0.004f * (1.0f - pre / 10.0f);
+				jx      = (fracture_rnd(fr, p * 1.3f + job->frame * 0.71f) - 0.5f) * amp;
+				jy      = (fracture_rnd(fr, p * 2.9f + job->frame * 0.37f) - 0.5f) * amp;
+				jz      = (fracture_rnd(fr, p * 3.7f + job->frame * 0.53f) - 0.5f) * amp;
+			}
+		}
+		f32 qx = r[3], qy = r[4], qz = r[5], qw = r[6];
+		f32 r00 = 1.0f - 2.0f * (qy * qy + qz * qz), r01 = 2.0f * (qx * qy - qw * qz), r02 = 2.0f * (qx * qz + qw * qy);
+		f32 r10 = 2.0f * (qx * qy + qw * qz), r11 = 1.0f - 2.0f * (qx * qx + qz * qz), r12 = 2.0f * (qy * qz - qw * qx);
+		f32 r20 = 2.0f * (qx * qz - qw * qy), r21 = 2.0f * (qy * qz + qw * qx), r22 = 1.0f - 2.0f * (qx * qx + qy * qy);
+
+		// Combined position transform: inv_m * (R * (sh * v) + pos + jitter)
+		f32 m00 = (im[0] * r00 + im[4] * r10 + im[8] * r20) * sh;
+		f32 m01 = (im[0] * r01 + im[4] * r11 + im[8] * r21) * sh;
+		f32 m02 = (im[0] * r02 + im[4] * r12 + im[8] * r22) * sh;
+		f32 m10 = (im[1] * r00 + im[5] * r10 + im[9] * r20) * sh;
+		f32 m11 = (im[1] * r01 + im[5] * r11 + im[9] * r21) * sh;
+		f32 m12 = (im[1] * r02 + im[5] * r12 + im[9] * r22) * sh;
+		f32 m20 = (im[2] * r00 + im[6] * r10 + im[10] * r20) * sh;
+		f32 m21 = (im[2] * r01 + im[6] * r11 + im[10] * r21) * sh;
+		f32 m22 = (im[2] * r02 + im[6] * r12 + im[10] * r22) * sh;
+		f32 px = r[0] + jx, py = r[1] + jy, pz = r[2] + jz;
+		f32 tx = im[0] * px + im[4] * py + im[8] * pz + im[12];
+		f32 ty = im[1] * px + im[5] * py + im[9] * pz + im[13];
+		f32 tz = im[2] * px + im[6] * py + im[10] * pz + im[14];
+
+		// Combined normal transform: nm * R
+		f32 n00 = nm[0] * r00 + nm[4] * r10 + nm[8] * r20;
+		f32 n01 = nm[0] * r01 + nm[4] * r11 + nm[8] * r21;
+		f32 n02 = nm[0] * r02 + nm[4] * r12 + nm[8] * r22;
+		f32 n10 = nm[1] * r00 + nm[5] * r10 + nm[9] * r20;
+		f32 n11 = nm[1] * r01 + nm[5] * r11 + nm[9] * r21;
+		f32 n12 = nm[1] * r02 + nm[5] * r12 + nm[9] * r22;
+		f32 n20 = nm[2] * r00 + nm[6] * r10 + nm[10] * r20;
+		f32 n21 = nm[2] * r01 + nm[6] * r11 + nm[10] * r21;
+		f32 n22 = nm[2] * r02 + nm[6] * r12 + nm[10] * r22;
+
+		const f32 *cp = fr->cpos + vs * 3;
+		const f32 *cn = fr->cnor + vs * 3;
+		f32       *dp = job->op + vo * 3;
+		f32       *dn = job->on + vo * 3;
+		i32        vc = ve - vs;
+		for (i32 v = 0; v < vc; v++) {
+			f32 vx = cp[v * 3], vy = cp[v * 3 + 1], vz = cp[v * 3 + 2];
+			dp[v * 3]     = m00 * vx + m01 * vy + m02 * vz + tx;
+			dp[v * 3 + 1] = m10 * vx + m11 * vy + m12 * vz + ty;
+			dp[v * 3 + 2] = m20 * vx + m21 * vy + m22 * vz + tz;
+			f32 nx = cn[v * 3], ny = cn[v * 3 + 1], nz = cn[v * 3 + 2];
+			f32 ox = n00 * nx + n01 * ny + n02 * nz;
+			f32 oy = n10 * nx + n11 * ny + n12 * nz;
+			f32 oz = n20 * nx + n21 * ny + n22 * nz;
+			if (nn) {
+				f32 nl = sqrtf(ox * ox + oy * oy + oz * oz);
+				if (nl > 1e-8f) {
+					f32 invl = 1.0f / nl;
+					ox *= invl;
+					oy *= invl;
+					oz *= invl;
+				}
+			}
+			dn[v * 3]     = ox;
+			dn[v * 3 + 1] = oy;
+			dn[v * 3 + 2] = oz;
+		}
+		memcpy(job->ot + vo * 2, fr->ctex + vs * 2, (size_t)vc * 2 * sizeof(f32));
+		u32       *di = job->oi + job->i_off[p];
+		const u32 *ci = fr->cind + is;
+		i32        ic = ie - is;
+		u32        uv = (u32)vo;
+		for (i32 i = 0; i < ic; i++) {
+			di[i] = uv + ci[i];
+		}
+	}
+}
+
 mesh_geo_t *mesh_fracture_node_eval(ui_node_t *node) {
 	mesh_geo_t    *in = nodes_mesh_eval_input(node, 0);
 	mesh_object_t *o  = nodes_mesh_eval_object;
@@ -2594,63 +2709,66 @@ mesh_geo_t *mesh_fracture_node_eval(ui_node_t *node) {
 
 	// Fast solid-mode mesh assembly from pre-built watertight chunks + spawned debris
 	if (fr->mode == FRACTURE_MODE_SOLID && fr->cpos != NULL) {
-		i32 tot_v = 0, tot_i = 0;
+		i32 *v_off = malloc(sizeof(i32) * (size_t)np);
+		i32 *i_off = malloc(sizeof(i32) * (size_t)np);
+		i32  tot_v = 0, tot_i = 0;
 		for (i32 p = 0; p < np; p++) {
 			if (p >= fr->np_main && frm[p * FRACTURE_PS + 7] < 0.5f) {
+				v_off[p] = -1;
+				i_off[p] = -1;
 				continue; // Hide unspawned debris
 			}
+			v_off[p] = tot_v;
+			i_off[p] = tot_i;
 			tot_v += fr->cv_start[p + 1] - fr->cv_start[p];
 			tot_i += fr->ci_start[p + 1] - fr->ci_start[p];
 		}
-		mesh_geo_t *g      = ops_geo_create_uninit(tot_v, tot_i);
-		f32        *op     = g->pos;
-		f32        *on     = g->nor;
-		f32        *ot     = g->tex;
-		u32        *oi     = g->ind;
-		f32         shrink = fr->shrink;
-		i32         vo     = 0;
-		i32         io     = 0;
-		f32         ov[3];
+		mesh_geo_t *g     = ops_geo_create_uninit(tot_v, tot_i);
+		mat4_t      inv_m = mat4_inv(m);
+		mat4_t      nm    = mat4_transpose3(m);
+		f32         c0    = nm.m[0] * nm.m[0] + nm.m[1] * nm.m[1] + nm.m[2] * nm.m[2];
+		f32         c1    = nm.m[4] * nm.m[4] + nm.m[5] * nm.m[5] + nm.m[6] * nm.m[6];
+		f32         c2    = nm.m[8] * nm.m[8] + nm.m[9] * nm.m[9] + nm.m[10] * nm.m[10];
+		bool        nn    = fabsf(c0 - 1.0f) > 1e-4f || fabsf(c1 - 1.0f) > 1e-4f || fabsf(c2 - 1.0f) > 1e-4f;
 
-		for (i32 p = 0; p < np; p++) {
-			f32 *r = frm + p * FRACTURE_PS;
-			if (p >= fr->np_main && r[7] < 0.5f) {
-				continue;
-			}
-			i32 vs = fr->cv_start[p], ve = fr->cv_start[p + 1];
-			i32 is = fr->ci_start[p], ie = fr->ci_start[p + 1];
-			f32 sh = p < fr->np_main ? shrink : 1.0f;
-			// Subtle tremble just before release
-			f32 jx = 0.0f, jy = 0.0f, jz = 0.0f;
-			if (p < fr->np_main && r[7] < 0.5f) {
-				f32 pre = fr->t0[p] - frame;
-				if (pre > 0.0f && pre < 10.0f) {
-					f32 amp = 0.004f * (1.0f - pre / 10.0f);
-					jx      = (fracture_rnd(fr, p * 1.3f + frame * 0.71f) - 0.5f) * amp;
-					jy      = (fracture_rnd(fr, p * 2.9f + frame * 0.37f) - 0.5f) * amp;
-					jz      = (fracture_rnd(fr, p * 3.7f + frame * 0.53f) - 0.5f) * amp;
+		i32 threads = tot_v >= 32768 ? iron_hardware_threads() : 1;
+		if (threads > FRACTURE_ASM_MAX_THREADS) {
+			threads = FRACTURE_ASM_MAX_THREADS;
+		}
+		if (threads > np) {
+			threads = np;
+		}
+		if (threads <= 1) {
+			fracture_asm_job_t job = {fr, frm, v_off, i_off, g->pos, g->nor, g->tex, g->ind, inv_m, nm, frame, 0, np, nn};
+			fracture_asm_worker(&job);
+		}
+		else {
+			fracture_asm_job_t jobs[FRACTURE_ASM_MAX_THREADS];
+			iron_thread_t      workers[FRACTURE_ASM_MAX_THREADS];
+			i32                p_cur = 0;
+			for (i32 ti = 0; ti < threads; ti++) {
+				i32 target = (i32)((i64)tot_v * (ti + 1) / threads);
+				i32 p_end  = ti == threads - 1 ? np : p_cur;
+				while (p_end < np && (v_off[p_end] < 0 || v_off[p_end] < target)) {
+					p_end++;
+				}
+				jobs[ti] = (fracture_asm_job_t){fr, frm, v_off, i_off, g->pos, g->nor, g->tex, g->ind, inv_m, nm, frame, p_cur, p_end, nn};
+				p_cur    = p_end;
+				if (ti > 0) {
+					iron_thread_init(&workers[ti], fracture_asm_worker, &jobs[ti]);
 				}
 			}
-			for (i32 v = vs; v < ve; v++) {
-				i32 dv = vo + (v - vs);
-				fracture_qrot(r + 3, fr->cpos[v * 3] * sh, fr->cpos[v * 3 + 1] * sh, fr->cpos[v * 3 + 2] * sh, ov);
-				op[dv * 3]     = ov[0] + r[0] + jx;
-				op[dv * 3 + 1] = ov[1] + r[1] + jy;
-				op[dv * 3 + 2] = ov[2] + r[2] + jz;
-				fracture_qrot(r + 3, fr->cnor[v * 3], fr->cnor[v * 3 + 1], fr->cnor[v * 3 + 2], ov);
-				on[dv * 3]     = ov[0];
-				on[dv * 3 + 1] = ov[1];
-				on[dv * 3 + 2] = ov[2];
-				ot[dv * 2]     = fr->ctex[v * 2];
-				ot[dv * 2 + 1] = fr->ctex[v * 2 + 1];
+			fracture_asm_worker(&jobs[0]);
+			for (i32 ti = 1; ti < threads; ti++) {
+				iron_thread_wait_and_destroy(&workers[ti]);
 			}
-			for (i32 i = is; i < ie; i++) {
-				oi[io++] = (u32)vo + fr->cind[i];
-			}
-			vo += (ve - vs);
 		}
+		free(v_off);
+		free(i_off);
 		ops_geo_free(in);
-		nodes_mesh_geo_transform(g, mat4_inv(m));
+		if (mat4_determinant(inv_m) < 0.0f) {
+			nodes_mesh_geo_flip(g);
+		}
 		return g;
 	}
 

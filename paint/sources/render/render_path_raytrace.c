@@ -1263,7 +1263,8 @@ void render_path_raytrace_commands(bool use_live_layer) {
 		render_path_base_swap_buf("buf");
 	}
 
-	if (render_path_raytrace_frame < g_config->pathtrace_frames) {
+	i32 max_frames = (tab_timeline_playing && !viewport_recording && render_path_raytrace_volume_count > 0) ? 1 : g_config->pathtrace_frames;
+	if (render_path_raytrace_frame < max_frames) {
 		render_target_t *framebuffer = any_map_get(render_path_render_targets, "buf");
 		_gpu_raytrace_dispatch_rays(framebuffer->_image, render_path_raytrace_f32a);
 		render_path_raytrace_frame++;

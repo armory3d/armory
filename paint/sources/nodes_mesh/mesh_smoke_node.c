@@ -99,22 +99,73 @@ void mesh_volume_set(i32 uid, physics_sim_t *grid, u8 *density, u8 *flame, f32 e
 
 // Closed surface where the field reaches the level, 0 - 1
 mesh_geo_t *mesh_smoke_shell(physics_sim_t *sm, u8 *density, f32 level, i32 smooth) {
-	i32  nx = sm->nx + 2, ny = sm->ny + 2, nz = sm->nz + 2; // Padded to close the surface at the walls
-	f32 *f = malloc(sizeof(f32) * nx * ny * nz);
-	for (i32 k = 0; k < nz; ++k) {
-		for (i32 j = 0; j < ny; ++j) {
-			for (i32 i = 0; i < nx; ++i) {
-				f32 d = 0.0f;
-				if (i > 0 && j > 0 && k > 0 && i < nx - 1 && j < ny - 1 && k < nz - 1) {
-					d = density[(i - 1) + sm->nx * ((j - 1) + sm->ny * (k - 1))] / 255.0f;
+	i32 lo[3] = {sm->nx, sm->ny, sm->nz}, hi[3] = {-1, -1, -1};
+	for (i32 k = 0; k < sm->nz; ++k) {
+		for (i32 j = 0; j < sm->ny; ++j) {
+			i32 row = sm->nx * (j + sm->ny * k);
+			for (i32 i = 0; i < sm->nx; ++i) {
+				if (density[row + i] > 0) {
+					if (i < lo[0]) lo[0] = i;
+					if (j < lo[1]) lo[1] = j;
+					if (k < lo[2]) lo[2] = k;
+					if (i > hi[0]) hi[0] = i;
+					if (j > hi[1]) hi[1] = j;
+					if (k > hi[2]) hi[2] = k;
 				}
-				f[i + nx * (j + ny * k)] = level - d;
 			}
 		}
 	}
-	f32         origin[3] = {sm->min[0] - sm->cell * 0.5f, sm->min[1] - sm->cell * 0.5f, sm->min[2] - sm->cell * 0.5f};
+	if (hi[0] < lo[0]) {
+		return ops_geo_create(0, 0);
+	}
+	i32  sx = hi[0] - lo[0] + 1, sy = hi[1] - lo[1] + 1, sz = hi[2] - lo[2] + 1;
+	i32  nx = sx + 2, ny = sy + 2, nz = sz + 2; // Padded to close the surface at the walls
+	f32 *f = malloc(sizeof(f32) * nx * ny * nz);
+	for (i32 c = 0; c < nx * ny * nz; ++c) {
+		f[c] = level;
+	}
+	for (i32 k = 0; k < sz; ++k) {
+		for (i32 j = 0; j < sy; ++j) {
+			u8  *src = &density[lo[0] + sm->nx * ((lo[1] + j) + sm->ny * (lo[2] + k))];
+			f32 *dst = &f[1 + nx * ((j + 1) + ny * (k + 1))];
+			for (i32 i = 0; i < sx; ++i) {
+				dst[i] = level - src[i] * (1.0f / 255.0f);
+			}
+		}
+	}
+	f32         origin[3] = {sm->min[0] + (lo[0] - 0.5f) * sm->cell, sm->min[1] + (lo[1] - 0.5f) * sm->cell, sm->min[2] + (lo[2] - 0.5f) * sm->cell};
 	mesh_geo_t *g         = geom_polygonize_geo(f, nx, ny, nz, origin, sm->cell, smooth);
 	free(f);
+	return g;
+}
+
+bool mesh_volume_skip_surface(mesh_object_t *o) {
+	return g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE && !nodes_mesh_is_referenced_visible(o);
+}
+
+// Lightweight proxy box matching the gas bounds, used when path tracing renders the volume directly
+mesh_geo_t *mesh_volume_proxy(mesh_volume_t *v) {
+	if (v == NULL || v->box_max[0] <= v->box_min[0]) {
+		return ops_geo_create(0, 0);
+	}
+	mesh_geo_t *g    = ops_geo_create(8, 36);
+	f32        *mn   = v->box_min;
+	f32        *mx   = v->box_max;
+	f32         p[8][3] = {
+	    {mn[0], mn[1], mn[2]}, {mx[0], mn[1], mn[2]}, {mx[0], mx[1], mn[2]}, {mn[0], mx[1], mn[2]},
+	    {mn[0], mn[1], mx[2]}, {mx[0], mn[1], mx[2]}, {mx[0], mx[1], mx[2]}, {mn[0], mx[1], mx[2]},
+	};
+	static const u32 ind[36] = {
+	    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+	    2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+	};
+	for (i32 i = 0; i < 8; ++i) {
+		g->pos[i * 3]     = p[i][0];
+		g->pos[i * 3 + 1] = p[i][1];
+		g->pos[i * 3 + 2] = p[i][2];
+		g->nor[i * 3 + 2] = 1.0f;
+	}
+	memcpy(g->ind, ind, sizeof(ind));
 	return g;
 }
 
@@ -153,12 +204,13 @@ mesh_geo_t *mesh_smoke_node_eval(ui_node_t *node) {
 	ops_geo_free(g);
 
 	mesh_volume_set(o->base->uid, grid, density, NULL, 0.0f);
-	g = mesh_volume_surface(grid, density, NULL);
+	bool skip = mesh_volume_skip_surface(o);
+	g         = skip ? mesh_volume_proxy(mesh_volume_get(o->base->uid)) : mesh_volume_surface(grid, density, NULL);
 	if (g->index_count == 0) {
 		return g;
 	}
 	nodes_mesh_geo_transform(g, mat4_inv(o->base->transform->world));
-	return nodes_mesh_geo_modify(g, node->type, 1.0);
+	return skip ? g : nodes_mesh_geo_modify(g, node->type, 1.0);
 }
 
 void mesh_smoke_node_init() {

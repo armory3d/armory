@@ -95,13 +95,17 @@ static bool sim_dynamic(object_t *o) {
 	return o->_->body != NULL && (shape == PHYSICS_SHAPE_BOX || shape == PHYSICS_SHAPE_SPHERE) && ops_physics_get_mass(o) > 0.0;
 }
 
+static bool sim_part_active(mesh_object_t *o) {
+	return o != NULL && ops_physics_in_stage(o->base) && (o->base->visible || nodes_mesh_is_referenced_visible(o));
+}
+
 // Changes when the world has to start over
 static u32 sim_world_key() {
 	u32 key = 2166136261u;
 	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
-		if (o == NULL || !ops_physics_in_stage(o->base)) {
+		if (!sim_part_active(o)) {
 			continue;
 		}
 		bool any = false;
@@ -138,7 +142,7 @@ static u32 sim_keys_hash() {
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
 		mesh_object_t *mo     = g_project->_->paint_objects->buffer[i];
 		bool           drives = mo->base->_->body != NULL && !sim_dynamic(mo->base);
-		mesh_nodes_t  *slot   = drives ? NULL : nodes_mesh_get(mo, false);
+		mesh_nodes_t  *slot   = (!drives && sim_part_active(mo)) ? nodes_mesh_get(mo, false) : NULL;
 		for (i32 j = 0; slot != NULL && j < slot->canvas->nodes->length && !drives; ++j) {
 			i32 type;
 			drives = sim_node_type(((ui_node_t *)slot->canvas->nodes->buffer[j])->type, &type);
@@ -470,7 +474,7 @@ static void sim_world_reset() {
 	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
-		if (o == NULL || !ops_physics_in_stage(o->base)) {
+		if (!sim_part_active(o)) {
 			continue;
 		}
 		for (i32 j = 0; j < slot->canvas->nodes->length && sim_part_count < 255; ++j) {

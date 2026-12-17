@@ -1373,7 +1373,7 @@ static bool nodes_mesh_canvas_has_side_effects(ui_node_canvas_t *c, i32 depth) {
 	return false;
 }
 
-static bool nodes_mesh_is_referenced_visible(mesh_object_t *target) {
+bool nodes_mesh_is_referenced_visible(mesh_object_t *target) {
 	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
@@ -1382,6 +1382,25 @@ static bool nodes_mesh_is_referenced_visible(mesh_object_t *target) {
 		}
 	}
 	return false;
+}
+
+void nodes_mesh_dirty_volumes() {
+	if (nodes_mesh_slots == NULL) {
+		return;
+	}
+	bool any = false;
+	for (i32 i = 0; i < nodes_mesh_slots->length; ++i) {
+		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
+		mesh_object_t *o    = nodes_mesh_object(slot->uid);
+		if (o != NULL && nodes_mesh_is_volume(o)) {
+			slot->dirty = true;
+			any         = true;
+		}
+	}
+	if (any) {
+		nodes_mesh_request_refresh();
+		nodes_mesh_refresh();
+	}
 }
 
 void nodes_mesh_refresh() {

@@ -67,18 +67,30 @@ mesh_geo_t *mesh_fire_node_eval(ui_node_t *node) {
 	f32 intensity = math_max(0.0, nodes_mesh_value(node, 9));
 	mesh_volume_set(o->base->uid, grid, soot, flame, intensity * 3.2f / size);
 
-	g                = mesh_volume_surface(grid, soot, flame);
+	bool skip        = mesh_volume_skip_surface(o);
 	i32  spark_count = 0;
 	f32 *sparks      = sim_world_sparks(o->base->uid, node->id, &spark_count);
-	if (sparks != NULL && spark_count > 0) {
-		f32 shutter = 0.5f / (f32)math_max(1, tab_timeline_get_frame_rate());
-		g           = nodes_mesh_geo_join(g, mesh_fire_sparks(sparks, spark_count, size * 0.004f, shutter, intensity * 8.0f));
+	if (skip) {
+		if (sparks != NULL && spark_count > 0) {
+			f32 shutter = 0.5f / (f32)math_max(1, tab_timeline_get_frame_rate());
+			g           = mesh_fire_sparks(sparks, spark_count, size * 0.004f, shutter, intensity * 8.0f);
+		}
+		else {
+			g = mesh_volume_proxy(mesh_volume_get(o->base->uid));
+		}
+	}
+	else {
+		g = mesh_volume_surface(grid, soot, flame);
+		if (sparks != NULL && spark_count > 0) {
+			f32 shutter = 0.5f / (f32)math_max(1, tab_timeline_get_frame_rate());
+			g           = nodes_mesh_geo_join(g, mesh_fire_sparks(sparks, spark_count, size * 0.004f, shutter, intensity * 8.0f));
+		}
 	}
 	if (g->index_count == 0) {
 		return g;
 	}
 	nodes_mesh_geo_transform(g, mat4_inv(o->base->transform->world));
-	return nodes_mesh_geo_modify(g, node->type, 1.0);
+	return skip ? g : nodes_mesh_geo_modify(g, node->type, 1.0);
 }
 
 void mesh_fire_node_init() {

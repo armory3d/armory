@@ -479,6 +479,9 @@ void context_set_viewport_mode(viewport_mode_t mode) {
 	if (g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE) {
 		ops_mesh_visibility_changed();
 	}
+	if (prev_viewport_mode == VIEWPORT_MODE_PATH_TRACE || g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE) {
+		nodes_mesh_dirty_volumes();
+	}
 
 	// Bake in lit mode for now
 	if (g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE && g_context->tool == TOOL_TYPE_BAKE) {
