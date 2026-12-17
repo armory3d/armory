@@ -2479,9 +2479,9 @@ static void _gpu_buffer_copy_offset(VkBuffer dest, VkBuffer source, VkDeviceSize
 	if (gpu_in_use) {
 		vkCmdEndRendering(command_buffer);
 	}
-	bool               raytrace  = gpu_raytrace_supported();
+	bool                 raytrace = gpu_raytrace_supported();
 	VkPipelineStageFlags rw_stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
-	                                (raytrace ? VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR : 0);
+	                                (raytrace ? VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0);
 	VkAccessFlags rw_access = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT |
 	                          (raytrace ? VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT : 0);
 	if (pre_barrier) {
@@ -3364,16 +3364,18 @@ static void create_instance_data() {
 		                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 		instance_data_cap = alloc_sz;
 	}
-	rt_instance_data_t *data;
-	vkMapMemory(device, instance_data_mem, 0, size, 0, (void **)&data);
-	for (int i = 0; i < instances_count; ++i) {
-		inst_t *inst          = &instances[i];
-		data[i].vertex_buffer = get_buffer_device_address(vb[inst->i]->impl.buf);
-		data[i].index_buffer  = get_buffer_device_address(ib[inst->i]->impl.buf);
-		data[i].stride        = vb[inst->i]->stride;
-		data[i].geometry      = inst->i;
+	if (size > 0) {
+		rt_instance_data_t *data;
+		vkMapMemory(device, instance_data_mem, 0, size, 0, (void **)&data);
+		for (int i = 0; i < instances_count; ++i) {
+			inst_t *inst          = &instances[i];
+			data[i].vertex_buffer = get_buffer_device_address(vb[inst->i]->impl.buf);
+			data[i].index_buffer  = get_buffer_device_address(ib[inst->i]->impl.buf);
+			data[i].stride        = vb[inst->i]->stride;
+			data[i].geometry      = inst->i;
+		}
+		vkUnmapMemory(device, instance_data_mem);
 	}
-	vkUnmapMemory(device, instance_data_mem);
 }
 
 static void create_address_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer *buffer, VkDeviceMemory *memory) {
@@ -3452,11 +3454,6 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 	}
 
 	vb_count_last = vb_count;
-
-	if (vb_count == 0) {
-		_gpu_raytrace_acceleration_structure_destroy_top(accel);
-		return;
-	}
 
 	// Prepare dirty BLAS geometries & reuse backing buffers (pure PREFER_FAST_TRACE_BIT_KHR for optimal SBVH traversal)
 	VkAccelerationStructureGeometryKHR          blas_geoms[GPU_RAYTRACE_MAX_OBJECTS];
@@ -3543,23 +3540,25 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 		instances_cap = alloc_sz;
 	}
 
-	void *data;
-	vkMapMemory(device, accel->impl.instances_mem, 0, inst_size, 0, (void **)&data);
-	for (int i = 0; i < instances_count; ++i) {
-		VkTransformMatrixKHR               transform_matrix = {instances[i].m.m[0], instances[i].m.m[4], instances[i].m.m[8],  instances[i].m.m[12],
-		                                                       instances[i].m.m[1], instances[i].m.m[5], instances[i].m.m[9],  instances[i].m.m[13],
-		                                                       instances[i].m.m[2], instances[i].m.m[6], instances[i].m.m[10], instances[i].m.m[14]};
-		VkAccelerationStructureInstanceKHR instance         = {
-		    .transform                              = transform_matrix,
-		    .instanceCustomIndex                    = i,
-		    .mask                                   = 0xFF,
-		    .instanceShaderBindingTableRecordOffset = 0,
-		    .flags                                  = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
-		    .accelerationStructureReference         = accel->impl.bottom_level_acceleration_structure_handle[instances[i].i],
-		};
-		memcpy((uint8_t *)data + i * sizeof(VkAccelerationStructureInstanceKHR), &instance, sizeof(VkAccelerationStructureInstanceKHR));
+	if (inst_size > 0) {
+		void *data;
+		vkMapMemory(device, accel->impl.instances_mem, 0, inst_size, 0, (void **)&data);
+		for (int i = 0; i < instances_count; ++i) {
+			VkTransformMatrixKHR               transform_matrix = {instances[i].m.m[0], instances[i].m.m[4], instances[i].m.m[8],  instances[i].m.m[12],
+			                                                       instances[i].m.m[1], instances[i].m.m[5], instances[i].m.m[9],  instances[i].m.m[13],
+			                                                       instances[i].m.m[2], instances[i].m.m[6], instances[i].m.m[10], instances[i].m.m[14]};
+			VkAccelerationStructureInstanceKHR instance         = {
+			    .transform                              = transform_matrix,
+			    .instanceCustomIndex                    = i,
+			    .mask                                   = 0xFF,
+			    .instanceShaderBindingTableRecordOffset = 0,
+			    .flags                                  = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
+			    .accelerationStructureReference         = accel->impl.bottom_level_acceleration_structure_handle[instances[i].i],
+			};
+			memcpy((uint8_t *)data + i * sizeof(VkAccelerationStructureInstanceKHR), &instance, sizeof(VkAccelerationStructureInstanceKHR));
+		}
+		vkUnmapMemory(device, accel->impl.instances_mem);
 	}
-	vkUnmapMemory(device, accel->impl.instances_mem);
 
 	VkAccelerationStructureGeometryKHR tlas_geom = {
 	    .sType                                 = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
