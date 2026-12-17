@@ -487,7 +487,6 @@ typedef struct import_arm_layer_job {
 	u32                  size;
 	gpu_texture_format_t format;
 	bool                 check_alpha;
-	bool                 is_sculpt;
 	bool                 has_alpha;
 } import_arm_layer_job_t;
 
@@ -536,7 +535,12 @@ static void import_arm_upload_layer_job(import_arm_layer_job_t *job, uint8_t *pi
 	buffer_t       b    = {.buffer = pixels, .length = job->size, .capacity = job->size};
 	gpu_texture_t *temp = gpu_create_texture_from_bytes_raw(&b, job->res, job->res, job->format);
 	draw_begin(job->target, false, 0);
-	draw_set_pipeline(job->is_sculpt ? pipes_copy128 : g_project->is_bgra ? pipes_copy_bgra : pipes_copy);
+	gpu_pipeline_t *pipe = job->target->format == GPU_TEXTURE_FORMAT_RGBA128 ? pipes_copy128
+	                     : job->target->format == GPU_TEXTURE_FORMAT_RGBA64  ? pipes_copy64
+	                     : job->target->format == GPU_TEXTURE_FORMAT_R8      ? pipes_copy8
+	                     : g_project->is_bgra                                ? pipes_copy_bgra
+	                                                                         : pipes_copy;
+	draw_set_pipeline(pipe);
 	draw_image(temp, 0, 0);
 	draw_set_pipeline(NULL);
 	draw_end();
@@ -1531,12 +1535,8 @@ void import_arm_run_project(char *path) {
 					l->texpaint_sculpt = render_path_create_render_target(t)->_image;
 
 					u32 ssz                 = (u32)ld->res * ld->res * 4 * 4;
-					layer_jobs[job_count++] = (import_arm_layer_job_t){.compressed = ld->texpaint_sculpt,
-					                                                   .target     = l->texpaint_sculpt,
-					                                                   .res        = ld->res,
-					                                                   .size       = ssz,
-					                                                   .format     = GPU_TEXTURE_FORMAT_RGBA128,
-					                                                   .is_sculpt  = true};
+					layer_jobs[job_count++] = (import_arm_layer_job_t){
+					    .compressed = ld->texpaint_sculpt, .target = l->texpaint_sculpt, .res = ld->res, .size = ssz, .format = GPU_TEXTURE_FORMAT_RGBA128};
 					if (ssz > max_size)
 						max_size = ssz;
 				}

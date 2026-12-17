@@ -235,6 +235,7 @@ void layers_make_export_img() {
 		layers_expa = NULL;
 		layers_expb = NULL;
 		layers_expc = NULL;
+		render_path_raytrace_last_envmap = NULL;
 		map_delete(render_path_render_targets, "expa");
 		map_delete(render_path_render_targets, "expb");
 		map_delete(render_path_render_targets, "expc");
