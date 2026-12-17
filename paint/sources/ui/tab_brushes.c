@@ -81,7 +81,7 @@ void tab_brushes_draw_edit() {
 }
 
 void tab_brushes_draw(i32 *htab) {
-	if (ui_tab(htab, tr("Brushes"), false, -1, false)) {
+	if (ui_tab(htab, tr("Brushes"), false, -1, false) && g_ui->_window_h > ui_statusbar_default_h * UI_SCALE()) {
 		// The parameters panel shows the stroke preview of the selected brush
 		if (!g_context->brush->preview_ready && !tab_brushes_preview_pending) {
 			tab_brushes_preview_pending = true;

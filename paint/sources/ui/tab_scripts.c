@@ -498,7 +498,7 @@ static void tab_scripts_draw_minimap(f32 mm_x, f32 mm_y, f32 mm_w, f32 mm_h) {
 }
 
 void tab_scripts_draw(i32 *htab) {
-	if (ui_tab(htab, tr("Scripts"), false, -1, false)) {
+	if (ui_tab(htab, tr("Scripts"), false, -1, false) && g_ui->_window_h > ui_statusbar_default_h * UI_SCALE()) {
 
 		// Cache minimap
 		f32  mm_x, mm_y, mm_w, mm_h;

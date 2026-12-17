@@ -1228,7 +1228,7 @@ void tab_layers_draw_edit() {
 }
 
 void tab_layers_draw_full(i32 *htab) {
-	if (ui_tab(htab, tr("Layers"), false, -1, false)) {
+	if (ui_tab(htab, tr("Layers"), false, -1, false) && g_ui->_window_h > ui_statusbar_default_h * UI_SCALE()) {
 		bool in_window = ui_input_in_rect(g_ui->_window_x, g_ui->_window_y, g_ui->_window_w, g_ui->_window_h);
 
 		if (in_window && g_ui->is_ctrl_down && g_ui->is_key_pressed && g_ui->key_code == KEY_CODE_F) {

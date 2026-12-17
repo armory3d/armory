@@ -2,7 +2,7 @@
 #include "../global.h"
 
 void tab_plugins_draw(i32 *htab) {
-	if (ui_tab(htab, tr("Plugins"), false, -1, false)) {
+	if (ui_tab(htab, tr("Plugins"), false, -1, false) && g_ui->_window_h > ui_statusbar_default_h * UI_SCALE()) {
 
 		ui_begin_sticky();
 

@@ -177,10 +177,14 @@ static dock_node_t *dock_first_visible_leaf(dock_node_t *n) {
 	return l != NULL ? l : dock_first_visible_leaf(n->b);
 }
 
-// Leaf at the bottom with the height kept, minimized to the tab names with a click
-static dock_node_t *dock_status_leaf() {
-	dock_node_t *s = dock_find_role(ui_dock_root, DOCK_ROLE_STATUS);
-	return s != NULL && dock_is_leaf(s->b) ? s->b : NULL;
+static bool dock_node_contains(dock_node_t *n, dock_node_t *target) {
+	if (n == NULL) {
+		return false;
+	}
+	if (n == target) {
+		return true;
+	}
+	return !dock_is_leaf(n) && (dock_node_contains(n->a, target) || dock_node_contains(n->b, target));
 }
 
 // ████████╗██████╗ ███████╗███████╗
@@ -483,7 +487,9 @@ void ui_dock_load() {
 		return;
 	}
 	dock_free(ui_dock_root);
-	ui_dock_root = root;
+	ui_dock_resizing = NULL;
+	ui_dock_drop_to  = NULL;
+	ui_dock_root     = root;
 
 	// Tabs added after the config was saved
 	dock_node_t *leaves[DOCK_MAX_LEAVES];
@@ -876,8 +882,8 @@ void ui_dock_on_tab_context_menu(int *handle, i32 position) {
 
 // Status bar toggles in between tab names only and the full height
 bool ui_dock_status_minimized() {
-	dock_node_t *l = dock_status_leaf();
-	return l != NULL && l->visible && l->h <= ui_statusbar_default_h * g_config->window_scale;
+	dock_node_t *s = dock_find_role(ui_dock_root, DOCK_ROLE_STATUS);
+	return s != NULL && s->b->visible && s->b->h <= ui_statusbar_default_h * g_config->window_scale;
 }
 
 i32 ui_dock_status_expanded_h(bool large) {
@@ -920,9 +926,10 @@ static void ui_dock_draw_version_tab(dock_node_t *l) {
 }
 
 static void ui_dock_render_leaf(dock_node_t *l) {
-	dock_node_t *status      = dock_status_leaf();
-	dock_node_t *sidebar     = dock_find_role(ui_dock_root, DOCK_ROLE_SIDEBAR);
-	dock_node_t *sidebar_top = sidebar != NULL ? dock_first_visible_leaf(sidebar->b) : NULL;
+	dock_node_t *status_split = dock_find_role(ui_dock_root, DOCK_ROLE_STATUS);
+	dock_node_t *status       = status_split != NULL ? dock_first_visible_leaf(status_split->b) : NULL;
+	dock_node_t *sidebar      = dock_find_role(ui_dock_root, DOCK_ROLE_SIDEBAR);
+	dock_node_t *sidebar_top  = sidebar != NULL ? dock_first_visible_leaf(sidebar->b) : NULL;
 	bool         mini        = l->w <= ui_sidebar_w_mini;
 	i32          count       = dock_leaf_open_count(l);
 
@@ -986,6 +993,9 @@ static void ui_dock_render_leaf(dock_node_t *l) {
 				ui_base_toggle_browser();
 			}
 			g_context->last_status_position = l->active;
+		}
+		else if (status_split != NULL && dock_node_contains(status_split->b, l) && ui_dock_status_minimized() && ui_tab_changed(l->hwnd, &l->active)) {
+			ui_base_toggle_browser();
 		}
 	}
 }

@@ -47,29 +47,6 @@ static void box_preferences_section(char *title) {
 
 void box_preferences_interface_tab_reset_layout_menu() {
 	if (ui_menu_button(tr("Confirm"), "", ICON_CHECK)) {
-		if (config_on_create_default != NULL) {
-			config_t tmp    = *g_config;
-			tmp.window_w    = iron_window_width();
-			tmp.window_h    = iron_window_height();
-			tmp.layout_tabs = NULL;
-			config_on_create_default(&tmp);
-			if (tmp.layout_tabs != NULL && tmp.layout_tabs->length > 0) {
-				if (g_config->layout_tabs != NULL) {
-					g_config->layout_tabs->length = 0;
-					for (i32 i = 0; i < tmp.layout_tabs->length; ++i) {
-						i32_array_push(g_config->layout_tabs, tmp.layout_tabs->buffer[i]);
-					}
-					array_delete(tmp.layout_tabs);
-				}
-				else {
-					g_config->layout_tabs = tmp.layout_tabs;
-				}
-				g_config->header_pinned = tmp.header_pinned;
-				base_set_workspace(WORKSPACE_PRESET_NONE);
-				config_save();
-				return;
-			}
-		}
 		base_set_workspace(WORKSPACE_PRESET_VIEW_3D);
 	}
 }

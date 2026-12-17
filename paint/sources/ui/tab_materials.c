@@ -446,7 +446,7 @@ void tab_materials_draw_edit() {
 }
 
 void tab_materials_draw_full(i32 *htab) {
-	if (ui_tab(htab, tr("Materials"), false, -1, false)) {
+	if (ui_tab(htab, tr("Materials"), false, -1, false) && g_ui->_window_h > ui_statusbar_default_h * UI_SCALE()) {
 		ui_begin_sticky();
 		f32_array_t *row = f32_array_create_from_raw_tmp(
 		    (f32[]){

@@ -7,7 +7,7 @@ static bool tab_debug_render_targets = false;
 static bool tab_debug_performance    = false;
 
 void tab_debug_draw(i32 *htab) {
-	if (ui_tab(htab, tr("Debug"), false, -1, false)) {
+	if (ui_tab(htab, tr("Debug"), false, -1, false) && g_ui->_window_h > ui_statusbar_default_h * UI_SCALE()) {
 
 		if (ui_panel(&tab_debug_render_targets, "Render Targets", false, false, false)) {
 			string_array_t *rt_keys = map_keys(render_path_render_targets);
