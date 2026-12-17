@@ -1085,18 +1085,20 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 	if (abs(dd.z) < 0.00000001) {
 		dd.z = 0.00000001;
 	}
-	float3 inv    = float3(1.0, 1.0, 1.0) / dd;
-	float3 toward = step(float3(0.0, 0.0, 0.0), dd); // Far side of a block per axis
-	int    count  = int(constant_buffer.params1.y);
-	int    passed = 0;
-	float  tau    = 0.0;
-	for (int n = 0; n < VOLUME_MAX; n += 1) {
+	float3 inv          = float3(1.0, 1.0, 1.0) / dd;
+	float3 toward       = step(float3(0.0, 0.0, 0.0), dd); // Far side of a block per axis
+	float3 toward_block = toward * VOLUME_BLOCK;
+	float  inv_block    = 1.0 / VOLUME_BLOCK;
+	int    count        = int(constant_buffer.params1.y);
+	int    passed       = 0;
+	float  tau          = 0.0;
+	for (int n = 0; n < count; n += 1) {
 		// Nearest volume left
 		int   v     = -1;
 		float enter = seg;
 		float leave = 0.0;
-		for (int u = 0; u < VOLUME_MAX; u += 1) {
-			if (u < count && ((passed >> u) & 1) == 0) {
+		for (int u = 0; u < count; u += 1) {
+			if (((passed >> u) & 1) == 0) {
 				uint   gu  = vol_geometry(u);
 				float3 ta  = (vol_record(gu, 3).xyz - o) * inv;
 				float3 tb  = (vol_record(gu, 4).xyz - o) * inv;
@@ -1129,7 +1131,15 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 		if (shadow) {
 			absorb = absorb - scatter;
 		}
-		float3 dq = d / grid.w; // Cells per unit of distance
+		float  inv_cell = 1.0 / grid.w;
+		float3 q0       = (o - grid.xyz) * inv_cell;
+		float3 dq       = d * inv_cell; // Cells per unit of distance
+		float3 inv_w    = grid.w * inv;
+		bool   has_glow = !shadow && glow_unit > 0.0;
+		float  od       = 0.0;
+		float  tr_max   = max(max(res.trans.x, res.trans.y), res.trans.z);
+		float  ab_max   = min(max(max(absorb.x, absorb.y), absorb.z), 0.0 - 0.000001);
+		float  od_limit = log(0.002 / max(tr_max, 0.000001)) / ab_max;
 
 		// Cells apart, fewer for long segments, the jitter evens the steps out over the samples
 		float dt = grid.w * step_cells;
@@ -1139,7 +1149,7 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 		float tb = enter; // Start of the interval the next sample stands for
 		for (int s = 0; s < VOLUME_ITERS && tb < leave; s += 1) {
 			float  t  = tb + jitter * dt;
-			float3 q  = (o - grid.xyz) / grid.w + dq * t;
+			float3 q  = q0 + dq * t;
 			uint   h  = hash_u32(seed ^ uint(s * 7919 + v * 104729));
 			float3 qs = q + float3(float(h & uint(1023)), float((h >> uint(10)) & uint(1023)), float((h >> uint(20)) & uint(1023))) / 1024.0 - 0.5;
 			float3 fl = floor(qs);
@@ -1149,38 +1159,68 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 			float4 c  = volume_cell(g, i, j, k, nx, ny, tiles);
 			if (c.b > 0.5) {
 				// Empty block, gas free a cell around it too, on to where the ray leaves it
-				float3 lo = floor(float3(float(i), float(j), float(k)) / VOLUME_BLOCK) * VOLUME_BLOCK;
-				float3 ex = (lo + toward * VOLUME_BLOCK - q) * grid.w * inv;
+				float3 lo = floor(float3(float(i), float(j), float(k)) * inv_block) * VOLUME_BLOCK;
+				float3 ex = (lo + toward_block - q) * inv_w;
 				tb        = t + max(min(min(ex.x, ex.y), ex.z), 0.0) + grid.w * 0.01;
+			}
+			else if (!has_glow) {
+				// Smoke or shadow ray: accumulate optical depth linearly, single exp() at exit/scatter
+				float step_h = dt;
+				if (c.g < 0.05) {
+					step_h = dt * 2.0;
+				}
+				if (c.g > 0.0) {
+					float dh = c.g * step_h;
+					if (!shadow) {
+						tau += scatter * dh;
+						if (tau >= tau_target) {
+							if (od > 0.0) {
+								res.trans = res.trans * exp(absorb * od);
+							}
+							res.t     = t;
+							res.state = 1;
+							return res;
+						}
+					}
+					od += dh;
+					if (od >= od_limit) {
+						res.state = 2;
+						return res;
+					}
+				}
+				tb += step_h;
 			}
 			else {
 				float3 glow = float3(0.0, 0.0, 0.0);
-				if (c.r > FIRE_LEVEL && !shadow) {
+				if (c.r > FIRE_LEVEL) {
 					float heat = saturate(log(c.r / FIRE_LEVEL) / 2.7725887); // log(16)
 					glow       = fire_color(heat) * (glow_unit * heat);
 				}
 				// Thin smoke changes little, twice as far
-				float h = dt;
+				float step_h = dt;
 				if (c.r <= FIRE_LEVEL && c.g < 0.05) {
-					h = dt * 2.0;
+					step_h = dt * 2.0;
 				}
 				// Glow of the step, dimmed by the gas before it
-				res.emission += res.trans * glow * h;
-				if (!shadow) {
-					tau += scatter * c.g * h;
+				res.emission += res.trans * glow * step_h;
+				if (c.g > 0.0) {
+					tau += scatter * c.g * step_h;
+					if (tau >= tau_target) {
+						res.t     = t;
+						res.state = 1;
+						return res;
+					}
+					res.trans = res.trans * exp(absorb * (c.g * step_h));
+					if (max(max(res.trans.x, res.trans.y), res.trans.z) < 0.002) {
+						res.state = 2;
+						return res;
+					}
 				}
-				if (tau >= tau_target) {
-					res.t     = t;
-					res.state = 1;
-					return res;
-				}
-				res.trans = res.trans * exp(absorb * (c.g * h));
-				if (max(max(res.trans.x, res.trans.y), res.trans.z) < 0.002) {
-					res.state = 2;
-					return res;
-				}
-				tb += h;
+				tb += step_h;
 			}
+		}
+		if (!has_glow && od > 0.0) {
+			res.trans = res.trans * exp(absorb * od);
 		}
 	}
 	return res;
@@ -2379,6 +2419,19 @@ void raytrace() {
 #else
 	int total_samples = SAMPLES;
 	int base_sample   = frame * SAMPLES;
+#ifdef _VOLUMES
+	// Interactive first-frame sample budget for volumes (timeline playback & camera motion); frame > 0 accumulates at full SAMPLES
+	if (SAMPLES > 8 && constant_buffer.params1.y > 0.0) {
+		int first_samples = 8;
+		if (frame == 0) {
+			total_samples = first_samples;
+			base_sample   = 0;
+		}
+		else {
+			base_sample = first_samples + (frame - 1) * SAMPLES;
+		}
+	}
+#endif
 #endif
 
 	// Path-splitting at primary hit amortizes primary ray + texture reads across subpaths
@@ -2444,20 +2497,20 @@ void raytrace() {
 		color         = lerp(target.xyz, accum, a);
 	}
 #else
-	accum        = accum / float(SAMPLES);
+	accum        = accum / float(total_samples);
 	float3 color = accum;
 	if (frame > 0) {
 		float4 target = render_target[px];
-		float  a      = 1.0 / (constant_buffer.eye.w + 1.0);
+		float  a      = float(total_samples) / float(base_sample + total_samples);
 		color         = lerp(target.xyz, accum, a);
 	}
 #endif
 #else
-	accum        = accum / float(SAMPLES);
+	accum        = accum / float(total_samples);
 	float3 color = accum;
 	if (frame > 0) {
 		float4 target = render_target[px];
-		float  a      = 1.0 / (constant_buffer.eye.w + 1.0);
+		float  a      = float(total_samples) / float(base_sample + total_samples);
 		color         = lerp(target.xyz, accum, a);
 	}
 #endif

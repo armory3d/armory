@@ -1068,7 +1068,7 @@ void coefficients(int t, int a) {
 	float c = 0.0;
 	if (data[slot(S_CLOSED + a) + uint(t)] == uint(0)) {
 		c = 1.0;
-		if (constant_buffer.u0.x == uint(0)) {
+		if (constant_buffer.u0.x == uint(0) && constant_buffer.u0.y == uint(0)) {
 			c = 1.0 / (ld(slot(S_MASS + a), t) + AIR);
 		}
 	}
@@ -1115,7 +1115,7 @@ float apply(uint q, int c, int3 p) {
 		qn = ld(q, c + nxy);
 	}
 	sum = sum + ld(cw, c + nxy) * (qc - qn);
-	return sum + PRESSURE_EPS * qc;
+	return sum + constant_buffer.f0.y * qc;
 }
 
 bool fixed_cell(int c) {
@@ -1150,14 +1150,25 @@ void pcg_init(int t) {
 			int3  p   = unflatten(c, n);
 			int   fu  = p.x + (nx() + 1) * (p.y + ny() * p.z);
 			int   fv  = p.x + nx() * (p.y + (ny() + 1) * p.z);
-			float div = ld(u, fu + 1) - ld(u, fu) + ld(v, fv + nx()) - ld(v, fv) + ld(w, c + nxy) - ld(w, c);
-			float rc  = 0.0 - div - apply(q, c, p);
-			float dg  = ld(cu, fu) + ld(cu, fu + 1) + ld(cv, fv) + ld(cv, fv + nx()) + ld(cw, c) + ld(cw, c + nxy) + PRESSURE_EPS;
-			st(r, c, rc);
-			st(d, c, 0.0);
-			st(di, c, 1.0 / dg);
-			bmax = max(bmax, abs(div));
-			err  = max(err, abs(rc));
+			float fsum = ld(cu, fu) + ld(cu, fu + 1) + ld(cv, fv) + ld(cv, fv + nx()) + ld(cw, c) + ld(cw, c + nxy);
+			if (fsum <= 0.0) {
+				data[slot(S_FIXED) + uint(c)] = uint(1);
+				st(q, c, 0.0);
+				st(r, c, 0.0);
+				st(d, c, 0.0);
+				st(ad, c, 0.0);
+				st(di, c, 0.0);
+			}
+			else {
+				float div = ld(u, fu + 1) - ld(u, fu) + ld(v, fv + nx()) - ld(v, fv) + ld(w, c + nxy) - ld(w, c);
+				float rc  = 0.0 - div - apply(q, c, p);
+				float dg  = fsum + constant_buffer.f0.y;
+				st(r, c, rc);
+				st(d, c, 0.0);
+				st(di, c, 1.0 / dg);
+				bmax = max(bmax, abs(div));
+				err  = max(err, abs(rc));
+			}
 		}
 	}
 	max_bits(C_BMAX, bmax);
@@ -1464,11 +1475,17 @@ void mg_diag(int t) {
 	mg_level l = level_at();
 	float d = 0.0;
 	if (data[l.fixed + uint(t)] == uint(0)) {
-		int3 p   = unflatten(t, l.n);
-		int  u   = p.x + (l.n.x + 1) * (p.y + l.n.y * p.z);
-		int  v   = p.x + l.n.x * (p.y + (l.n.y + 1) * p.z);
-		int  nxy = l.n.x * l.n.y;
-		d        = 1.0 / (ld(l.cu, u) + ld(l.cu, u + 1) + ld(l.cv, v) + ld(l.cv, v + l.n.x) + ld(l.cw, t) + ld(l.cw, t + nxy) + constant_buffer.f0.x);
+		int3  p    = unflatten(t, l.n);
+		int   u    = p.x + (l.n.x + 1) * (p.y + l.n.y * p.z);
+		int   v    = p.x + l.n.x * (p.y + (l.n.y + 1) * p.z);
+		int   nxy  = l.n.x * l.n.y;
+		float fsum = ld(l.cu, u) + ld(l.cu, u + 1) + ld(l.cv, v) + ld(l.cv, v + l.n.x) + ld(l.cw, t) + ld(l.cw, t + nxy);
+		if (fsum > 0.0) {
+			d = 1.0 / (fsum + constant_buffer.f0.x);
+		}
+		else {
+			data[l.fixed + uint(t)] = uint(1);
+		}
 	}
 	st(l.idiag, t, d);
 }

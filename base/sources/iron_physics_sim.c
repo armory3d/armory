@@ -10,8 +10,11 @@
 
 #define SIM_PARTICLE_MASS    0.125f // 8 per cell
 #define SIM_MAX_SUBSTEPS     16
+#define SIM_GAS_MAX_SUBSTEPS 2
 #define SIM_CFL              2.0f // Cells moved per substep
+#define SIM_GAS_CFL          8.0f // Semi-Lagrangian gas is unconditionally stable
 #define SIM_PCG_TOLERANCE    1e-4f
+#define SIM_PCG_GAS_TOL      1e-3f
 #define SIM_PRESSURE_EPS     1e-4f
 #define SIM_MAX_THREADS      16
 #define SIM_CHUNKS           32 // Per thread
@@ -491,7 +494,8 @@ enum {
 #define SIM_GPU_REDUCE     65536 // Threads of the kernels that sum over the cells
 #define SIM_GPU_BODY_FIXED 1024.0f
 #define SIM_GPU_MAX_BODIES 256
-#define SIM_GPU_PCG_ITERS  200
+#define SIM_GPU_PCG_ITERS     200
+#define SIM_GPU_PCG_GAS_ITERS 24
 #define SIM_GPU_LEVELS     6    // Multigrid
 #define SIM_GPU_COARSEST   2    // Sweeps on the coarsest level
 #define SIM_GPU_SDF_RADIUS 3.0f // Cells, the colliders particles see
@@ -991,9 +995,9 @@ static sim_gpu_constants_t sim_gpu_levels(sim_gpu_t *g, int l, uint32_t from, ui
 }
 
 // Coarse operators from the fine one
-static void sim_gpu_mg_setup(physics_sim_t *s) {
+static void sim_gpu_mg_setup(physics_sim_t *s, float base_eps) {
 	sim_gpu_t *g   = s->gpu;
-	float      eps = SIM_PRESSURE_EPS;
+	float      eps = base_eps;
 	for (int l = 0; l + 1 < g->levels; l++) {
 		sim_gpu_constants_t k = sim_gpu_levels(g, l, g->level[l].fixed, g->level[l + 1].fixed, 0);
 		sim_gpu_run(s, &k, SIM_K_MG_FIXED, sim_gpu_level_cells(g, l + 1), 0);
@@ -1050,7 +1054,10 @@ static void sim_gpu_project(physics_sim_t *s, int gas, int budget) {
 	sim_gpu_t          *g            = s->gpu;
 	int                 n            = s->nx * s->ny * s->nz;
 	uint32_t            free_surface = gas ? 0 : 1;
-	sim_gpu_constants_t k            = {.u0 = {free_surface}};
+	uint32_t            pure_gas     = (gas && g->capacity == 0) ? 1 : 0;
+	float               eps          = pure_gas ? 0.002f : SIM_PRESSURE_EPS;
+	int                 max_iters    = pure_gas ? SIM_GPU_PCG_GAS_ITERS : SIM_GPU_PCG_ITERS;
+	sim_gpu_constants_t k            = {.u0 = {free_surface, pure_gas}, .f0 = {0.0f, eps}};
 	sim_gpu_run(s, &k, SIM_K_FIXED, n, 0);
 	if (!gas) {
 		sim_gpu_run(s, &k, SIM_K_FIXED_LIQ, g->capacity, 0);
@@ -1059,16 +1066,19 @@ static void sim_gpu_project(physics_sim_t *s, int gas, int budget) {
 	sim_gpu_run(s, &k, SIM_K_PCG_ZERO, n, 0);
 	sim_gpu_fill(s, g->slots[SIM_GPU_SCAL], 16, 0);
 	sim_gpu_run(s, &k, SIM_K_PCG_INIT, SIM_GPU_REDUCE, 0);
-	sim_gpu_mg_setup(s);
+	sim_gpu_mg_setup(s, eps);
 	sim_gpu_vcycle(s);
-	k = (sim_gpu_constants_t){.f0 = {SIM_PCG_TOLERANCE}};
+	k = (sim_gpu_constants_t){.u0 = {0, pure_gas}, .f0 = {pure_gas ? SIM_PCG_GAS_TOL : SIM_PCG_TOLERANCE, eps}};
 	sim_gpu_run(s, &k, SIM_K_PCG_DOT, SIM_GPU_REDUCE, 0);
 	sim_gpu_reduce(s);
 	sim_gpu_run(s, &k, SIM_K_SCALARS, 1, 0);
 	k.u3[3] = 1;
 	sim_gpu_run(s, &k, SIM_K_PCG_DIR, n, 0);
-	for (int it = 0; it < SIM_GPU_PCG_ITERS;) {
-		int chunk = budget > 0 ? budget : it == 0 && g->iters > 1 ? g->iters : 1;
+	for (int it = 0; it < max_iters;) {
+		int chunk = budget > 0 ? budget : it == 0 && g->iters > 1 ? g->iters : 4;
+		if (chunk > max_iters - it) {
+			chunk = max_iters - it;
+		}
 		it += chunk;
 		for (int c = 0; c < chunk; c++) {
 			sim_gpu_run(s, &k, SIM_K_PCG_AD, SIM_GPU_REDUCE, 0);
@@ -1088,7 +1098,7 @@ static void sim_gpu_project(physics_sim_t *s, int gas, int budget) {
 		}
 		uint32_t done[2]; // Done, iterations
 		sim_gpu_read(s, SIM_GPU_SCAL, SIM_GPU_DONE, done, 2);
-		if (done[0] != 0) {
+		if (done[0] != 0 || it >= max_iters) {
 			float iters;
 			memcpy(&iters, &done[1], sizeof(iters));
 			g->iters = (int)iters;
@@ -1224,10 +1234,18 @@ static void sim_gpu_read_back(physics_sim_t *s) {
 	if (SIM_GPU_QUEUE_AHEAD) {
 		sim_gpu_read(s, SIM_GPU_SCAL, 0, g->read, g->read_words);
 	}
-	for (int a = 0; a < 3; a++) {
-		sim_gpu_read_field(s, SIM_GPU_VEL + a, 0, s->vel[a], g->faces[a]);
-		if (g->capacity > 0) {
-			sim_gpu_read_field(s, SIM_GPU_MASS + a, 0, s->mass[a], g->faces[a]);
+	bool has_flame = false;
+	for (int i = 0; i < s->gas_count; i++) {
+		if (s->flame[i] != NULL) {
+			has_flame = true;
+		}
+	}
+	if (g->capacity > 0 || has_flame) {
+		for (int a = 0; a < 3; a++) {
+			sim_gpu_read_field(s, SIM_GPU_VEL + a, 0, s->vel[a], g->faces[a]);
+			if (g->capacity > 0) {
+				sim_gpu_read_field(s, SIM_GPU_MASS + a, 0, s->mass[a], g->faces[a]);
+			}
 		}
 	}
 	for (int i = 0; i < s->gas_count; i++) {
@@ -1322,8 +1340,9 @@ void physics_sim_step(physics_sim_t *s, float dt, unsigned emit) {
 	}
 	sim_pool_stop();
 
-	int max_steps = g->wave > 0.0f ? SIM_ELASTIC_SUBSTEPS : SIM_MAX_SUBSTEPS;
-	int steps     = 0;
+	float cfl       = g->capacity > 0 ? SIM_CFL : SIM_GAS_CFL;
+	int   max_steps = g->wave > 0.0f ? SIM_ELASTIC_SUBSTEPS : g->capacity > 0 ? SIM_MAX_SUBSTEPS : SIM_GAS_MAX_SUBSTEPS;
+	int   steps     = 0;
 	if (!SIM_GPU_QUEUE_AHEAD) {
 		float t = 0.0f;
 		for (; t < dt - 1e-6f && steps < max_steps; steps++) {
@@ -1331,7 +1350,7 @@ void physics_sim_step(physics_sim_t *s, float dt, unsigned emit) {
 			float stats[2];
 			sim_gpu_read(s, SIM_GPU_SCAL, SIM_GPU_SPEED, stats, 2);
 			float speed = stats[0] * sqrtf(3.0f) + sqrtf(s->cell * 9.81f);
-			float sub   = fminf(dt - t, SIM_CFL * s->cell / speed);
+			float sub   = fminf(dt - t, cfl * s->cell / speed);
 			if (g->wave > 0.0f) {
 				sub = fminf(sub, SIM_ELASTIC_CFL * s->cell / (g->wave + speed));
 			}
@@ -1357,7 +1376,7 @@ void physics_sim_step(physics_sim_t *s, float dt, unsigned emit) {
 	for (bool done = false; !done; queue = 1) {
 		for (int i = 0; i < queue && steps < max_steps && !done; i++, steps++) {
 			sim_gpu_stats(s);
-			sim_gpu_constants_t k = {.u0 = {(uint32_t)steps, (uint32_t)max_steps}, .f0 = {dt, SIM_CFL, SIM_ELASTIC_CFL, g->wave}};
+			sim_gpu_constants_t k = {.u0 = {(uint32_t)steps, (uint32_t)max_steps}, .f0 = {dt, cfl, SIM_ELASTIC_CFL, g->wave}};
 			sim_gpu_run(s, &k, SIM_K_SUBSTEP, 1, 0);
 			if (!ahead) {
 				sim_gpu_read(s, SIM_GPU_SCAL, 0, read, SIM_GPU_T + SIM_GPU_FRAME);
