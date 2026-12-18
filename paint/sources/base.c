@@ -96,13 +96,15 @@ void base_material_dropped_export(char *path) {
 }
 
 bool base_is_dragging_material() {
-	// Exported materials carry an RGBA64 icon in the browser
-	return base_drag_material != NULL || (base_drag_file != NULL && path_has_ext(base_drag_file, "arm") && base_drag_file_icon != NULL &&
-	                                      base_drag_file_icon->format == GPU_TEXTURE_FORMAT_RGBA64);
+	// Exported materials carry an RGBA64 icon in the browser, cloud materials are .arm files under cloud
+	return base_drag_material != NULL ||
+	       (base_drag_file != NULL && path_has_ext(base_drag_file, "arm") &&
+	        (starts_with(base_drag_file, "cloud") || (base_drag_file_icon != NULL && base_drag_file_icon->format == GPU_TEXTURE_FORMAT_RGBA64)));
 }
 
 mesh_object_t *base_drop_object() {
-	if (g_project->_->paint_objects->length <= 1 || g_context->layer_filter != 0 || !context_in_3d_view()) {
+	bool object_override = g_config->tools == TOOLS_OBJECT && base_is_dragging_material();
+	if ((!object_override && (g_project->_->paint_objects->length <= 1 || g_context->layer_filter != 0)) || !context_in_3d_view()) {
 		return NULL;
 	}
 	return ops_render_pick_object();
@@ -111,12 +113,17 @@ mesh_object_t *base_drop_object() {
 void base_material_dropped() {
 	// Material drag and dropped onto viewport or layers tab
 	if (context_in_3d_view()) {
-		uv_type_t uv_type   = keyboard_down("control") ? UV_TYPE_PROJECT : UV_TYPE_UVMAP;
-		mat4_t    decal_mat = uv_type == UV_TYPE_PROJECT ? ops_render_get_decal_mat() : mat4_nan();
-		// Dropped onto a mesh of a multi mesh project, fill only that mesh
-		mesh_object_t *o           = base_drop_object();
-		i32            object_mask = o != NULL ? array_index_of(g_project->_->paint_objects, o) + 1 : -1;
-		layers_create_fill_layer(uv_type, decal_mat, -1, object_mask);
+		mesh_object_t *o = base_drop_object();
+		if (g_config->tools == TOOLS_OBJECT) {
+			tab_meshes_assign_material(o, base_drag_material);
+		}
+		else {
+			uv_type_t uv_type   = keyboard_down("control") ? UV_TYPE_PROJECT : UV_TYPE_UVMAP;
+			mat4_t    decal_mat = uv_type == UV_TYPE_PROJECT ? ops_render_get_decal_mat() : mat4_nan();
+			// Dropped onto a mesh of a multi mesh project, fill only that mesh
+			i32 object_mask = o != NULL ? array_index_of(g_project->_->paint_objects, o) + 1 : -1;
+			layers_create_fill_layer(uv_type, decal_mat, -1, object_mask);
+		}
 	}
 	if (context_in_layers() && tab_layers_can_drop_new_layer(g_context->drag_dest)) {
 		uv_type_t uv_type   = keyboard_down("control") ? UV_TYPE_PROJECT : UV_TYPE_UVMAP;

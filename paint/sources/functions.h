@@ -1414,6 +1414,7 @@ bool                   tab_meshes_is_selected(mesh_object_t *o);
 void                   tab_meshes_delete_selected_next_frame(void *_);
 void                   tab_meshes_reveal_slot(mesh_object_t *o);
 void                   tab_meshes_toggle_visible(mesh_object_t *o);
+void                   tab_meshes_assign_material(mesh_object_t *o, slot_material_t *material);
 void                   tab_meshes_accept_material_drop(slot_material_t *material);
 mesh_object_t         *tab_meshes_append_shape(char *mesh_name);
 mesh_object_t         *tab_meshes_append_data(mesh_data_t *md);

@@ -477,17 +477,14 @@ void tab_meshes_set_linked_override(mesh_object_t *o, i32 mat_index) {
 	}
 }
 
-void tab_meshes_accept_material_drop(slot_material_t *material) {
-	i32 index                      = tab_meshes_material_drop_index;
-	tab_meshes_material_drop_index = -1;
-	if (index < 0 || index >= g_project->_->paint_objects->length) {
+void tab_meshes_assign_material(mesh_object_t *o, slot_material_t *material) {
+	if (o == NULL) {
 		return;
 	}
 	i32 mat_index = array_index_of(g_project->_->materials, material);
 	if (mat_index < 0) {
 		return;
 	}
-	mesh_object_t *o = g_project->_->paint_objects->buffer[index];
 	if (tab_meshes_get_linked_override(o) == mat_index) {
 		return;
 	}
@@ -495,6 +492,16 @@ void tab_meshes_accept_material_drop(slot_material_t *material) {
 	g_context->ddirty         = 2;
 	g_context->rtdirty        = 2;
 	g_project->mesh_materials = i32_array_create(0);
+	ui_dock_redraw(TAB_AREA_SIDEBAR0);
+}
+
+void tab_meshes_accept_material_drop(slot_material_t *material) {
+	i32 index                      = tab_meshes_material_drop_index;
+	tab_meshes_material_drop_index = -1;
+	if (index < 0 || index >= g_project->_->paint_objects->length) {
+		return;
+	}
+	tab_meshes_assign_material(g_project->_->paint_objects->buffer[index], material);
 }
 
 shader_data_t *tab_meshes_find_override_data(i32 mat_index) {

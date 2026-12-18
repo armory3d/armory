@@ -128,6 +128,12 @@ void project_cleanup() {
 
 void project_new_on_next_frame(void *_) {
 	// Once layers and meshes are populated on project open
+#ifdef IS_EDITOR
+	if (string_equals(g_project->_->filepath, "") && g_project->_->paint_objects->length == 1 && g_project->_->materials->length > 0 &&
+	    string_equals(g_context->paint_object->base->name, "Tessellated") && tab_meshes_get_override(g_context->paint_object) < 0) {
+		tab_meshes_assign_material(g_context->paint_object, g_project->_->materials->buffer[0]);
+	}
+#endif
 	ops_render_make_material_preview();
 	g_context->ddirty = 4;
 }
@@ -203,7 +209,20 @@ void project_new(bool reset_layers) {
 	while (g_project->_->materials->length > 0) {
 		slot_material_unload(array_pop(g_project->_->materials));
 	}
-	any_array_push(g_project->_->materials, slot_material_create(m, NULL));
+	slot_material_t *mat = slot_material_create(m, NULL);
+#ifdef IS_EDITOR
+	for (i32 i = 0; i < mat->canvas->nodes->length; ++i) {
+		ui_node_t *n = mat->canvas->nodes->buffer[i];
+		if (string_equals(n->type, "OUTPUT_MATERIAL_PBR")) {
+			n->inputs->buffer[0]->default_value->buffer[0] = layers_default_base;
+			n->inputs->buffer[0]->default_value->buffer[1] = layers_default_base;
+			n->inputs->buffer[0]->default_value->buffer[2] = layers_default_base;
+			n->inputs->buffer[0]->default_value->buffer[3] = 1.0;
+			n->inputs->buffer[3]->default_value->buffer[0] = layers_default_rough;
+		}
+	}
+#endif
+	any_array_push(g_project->_->materials, mat);
 	tab_meshes_reset_overrides();
 
 	g_context->picker_material_mask        = false;
