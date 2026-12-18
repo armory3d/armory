@@ -709,8 +709,8 @@ void render_path_paint_commands_paint(bool dilation) {
 			}
 			if (!hit && !keyboard_down("shift")) {
 				// Nothing to outline, the mesh stays selected in the meshes tab
-				context_deselected_uid = g_context->paint_object->base->uid;
-				g_context->ddirty      = 2;
+				tab_meshes_select_objects(any_array_create_from_raw((void *[]){}, 0));
+				g_context->ddirty = 2;
 			}
 
 			g_context->pick_object_id = false;

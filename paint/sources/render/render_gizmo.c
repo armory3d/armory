@@ -344,7 +344,15 @@ void render_gizmo_update() {
 	}
 
 	if (is_object) {
+		bool rect_pressed = gizmo_rect_pressed;
 		gizmo_rect_update();
+		bool gizmo_dragging = g_context->translate_x || g_context->translate_y || g_context->translate_z || g_context->scale_x || g_context->scale_y ||
+		                      g_context->scale_z || g_context->rotate_x || g_context->rotate_y || g_context->rotate_z;
+		if (!rect_pressed && !gizmo_dragging && keyboard_started("escape") && ui_base_show && !ui_menu_show && !g_ui->is_typing && context_in_3d_view() &&
+		    !context_object_deselected()) {
+			tab_meshes_select_objects(any_array_create_from_raw((void *[]){}, 0));
+			g_context->ddirty = 2;
+		}
 	}
 
 	if (is_object && context_object_deselected()) {

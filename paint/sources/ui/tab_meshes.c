@@ -152,7 +152,9 @@ static void tab_meshes_set_selected(mesh_object_t_array_t *objects) {
 void tab_meshes_select_objects(mesh_object_t_array_t *objects) {
 	if (objects->length == 0) {
 		tab_meshes_clear_selected();
-		context_deselected_uid    = g_context->paint_object->base->uid;
+		if (g_context->paint_object != NULL) {
+			context_deselected_uid = g_context->paint_object->base->uid;
+		}
 		ui_header_handle->redraws = 2;
 		ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	}
