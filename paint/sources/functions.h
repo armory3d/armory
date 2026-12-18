@@ -1411,6 +1411,7 @@ void                   tab_meshes_reset_preview_map();
 void                   tab_meshes_accept_mesh_drop(mesh_object_t *mesh);
 void                   tab_meshes_sort_hierarchy();
 bool                   tab_meshes_is_selected(mesh_object_t *o);
+mesh_object_t_array_t *tab_meshes_get_selected();
 void                   tab_meshes_delete_selected_next_frame(void *_);
 void                   tab_meshes_reveal_slot(mesh_object_t *o);
 void                   tab_meshes_toggle_visible(mesh_object_t *o);

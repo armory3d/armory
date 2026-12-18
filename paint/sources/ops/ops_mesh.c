@@ -3035,14 +3035,95 @@ mesh_object_t *ops_mesh_duplicate_object(mesh_object_t *so) {
 }
 
 void ops_mesh_duplicate() {
-	mesh_object_t *dup = rig_index_of_object(g_context->paint_object) >= 0
-	                         ? (rig_duplicate(rig_index_of_object(g_context->paint_object)), g_context->paint_object)
-	                         : ops_mesh_duplicate_object(g_context->paint_object);
-	if (dup != NULL) {
-		g_context->paint_object   = dup;
-		ui_header_handle->redraws = 2;
-		ui_dock_redraw(TAB_AREA_SIDEBAR0);
+	mesh_object_t_array_t *selected = tab_meshes_get_selected();
+	if (selected->length == 0 && g_context->paint_object != NULL) {
+		any_array_push(selected, g_context->paint_object);
 	}
+	if (selected->length == 0) {
+		array_delete(selected);
+		return;
+	}
+
+	i32                    active_idx = array_index_of(selected, g_context->paint_object);
+	mesh_object_t        **dup_of     = calloc(selected->length, sizeof(mesh_object_t *));
+	mesh_object_t_array_t *dups       = any_array_create_from_raw((void *[]){}, 0);
+
+	for (i32 i = 0; i < selected->length; ++i) {
+		mesh_object_t *o   = selected->buffer[i];
+		i32            rig = rig_index_of_object(o);
+		if (rig >= 0) {
+			// Record selected meshes bound to this rig before rig_duplicate copies them
+			i32_array_t *bound_sel = i32_array_create(0);
+			for (i32 j = 0; j < g_project->_->paint_objects->length; ++j) {
+				mesh_object_t *m = g_project->_->paint_objects->buffer[j];
+				if (m != o && rig_of_object(m->base) == rig) {
+					i32_array_push(bound_sel, array_index_of(selected, m));
+				}
+			}
+			i32            new_rig = rig_duplicate(rig);
+			object_t      *ro      = rig_object(new_rig);
+			mesh_object_t *dup     = ro != NULL ? ro->ext : g_context->paint_object;
+			if (dup != NULL) {
+				dup_of[i] = dup;
+				any_array_push(dups, dup);
+			}
+			i32 bk = 0;
+			for (i32 j = 0; j < g_project->_->paint_objects->length && bk < bound_sel->length; ++j) {
+				mesh_object_t *m = g_project->_->paint_objects->buffer[j];
+				if (m != dup && rig_of_object(m->base) == new_rig) {
+					i32 si = bound_sel->buffer[bk++];
+					if (si >= 0) {
+						dup_of[si] = m;
+						any_array_push(dups, m);
+					}
+				}
+			}
+			array_delete(bound_sel);
+			continue;
+		}
+		// Bound mesh of a rig that is also selected is copied by rig_duplicate above
+		i32 bound_rig = rig_of_object(o->base);
+		if (bound_rig >= 0 && rig_object(bound_rig) != NULL && array_index_of(selected, rig_object(bound_rig)->ext) >= 0) {
+			continue;
+		}
+		mesh_object_t *dup = ops_mesh_duplicate_object(o);
+		if (dup != NULL) {
+			dup_of[i] = dup;
+			any_array_push(dups, dup);
+		}
+	}
+
+	// Keep parent-child links among the duplicated objects
+	bool reparented = false;
+	for (i32 i = 0; i < selected->length; ++i) {
+		if (dup_of[i] == NULL) {
+			continue;
+		}
+		object_t *p = selected->buffer[i]->base->parent;
+		if (p != NULL && p->ext_type != NULL && string_equals(p->ext_type, "mesh_object_t")) {
+			i32 pi = array_index_of(selected, p->ext);
+			if (pi >= 0 && dup_of[pi] != NULL && dup_of[i]->base->parent != dup_of[pi]->base) {
+				object_set_parent(dup_of[i]->base, dup_of[pi]->base);
+				transform_build_matrix(dup_of[i]->base->transform);
+				reparented = true;
+			}
+		}
+	}
+	if (reparented) {
+		g_project->mesh_parents = i32_array_create(0);
+		tab_meshes_sort_hierarchy();
+	}
+
+	if (dups->length > 0) {
+		g_context->paint_object = active_idx >= 0 && dup_of[active_idx] != NULL ? dup_of[active_idx] : dups->buffer[0];
+		tab_meshes_select_objects(dups);
+	}
+	else {
+		array_delete(dups);
+	}
+	free(dup_of);
+	array_delete(selected);
+
 	ops_mesh_merge(NULL);
 	g_context->ddirty = 2;
 }

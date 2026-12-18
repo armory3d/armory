@@ -64,8 +64,25 @@ static void tab_meshes_clear_selected() {
 	}
 }
 
-static mesh_object_t_array_t *tab_meshes_get_selected() {
+static void tab_meshes_validate_selected() {
+	// Selection was changed elsewhere or the meshes are gone
+	if (tab_meshes_selected == NULL || tab_meshes_selected->length == 0) {
+		return;
+	}
+	i32 count = 0;
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		if (tab_meshes_is_selected(g_project->_->paint_objects->buffer[i])) {
+			++count;
+		}
+	}
+	if (count < 2 || count != tab_meshes_selected->length || g_context->paint_object == NULL || !tab_meshes_is_selected(g_context->paint_object)) {
+		tab_meshes_clear_selected();
+	}
+}
+
+mesh_object_t_array_t *tab_meshes_get_selected() {
 	// Selected meshes in the slot order
+	tab_meshes_validate_selected();
 	mesh_object_t_array_t *ar = any_array_create_from_raw((void *[]){}, 0);
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
 		mesh_object_t *o = g_project->_->paint_objects->buffer[i];
@@ -74,18 +91,6 @@ static mesh_object_t_array_t *tab_meshes_get_selected() {
 		}
 	}
 	return ar;
-}
-
-static void tab_meshes_validate_selected() {
-	// Selection was changed elsewhere or the meshes are gone
-	if (tab_meshes_selected == NULL || tab_meshes_selected->length == 0) {
-		return;
-	}
-	mesh_object_t_array_t *selected = tab_meshes_get_selected();
-	if (selected->length < 2 || selected->length != tab_meshes_selected->length || !tab_meshes_is_selected(g_context->paint_object)) {
-		tab_meshes_clear_selected();
-	}
-	array_delete(selected);
 }
 
 static void tab_meshes_select_toggle(mesh_object_t *o) {
@@ -105,9 +110,12 @@ static void tab_meshes_select_toggle(mesh_object_t *o) {
 	}
 	i32_array_remove(tab_meshes_selected, o->base->uid);
 	if (o == g_context->paint_object) {
-		mesh_object_t_array_t *selected = tab_meshes_get_selected();
-		g_context->paint_object         = selected->buffer[0];
-		array_delete(selected);
+		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+			if (tab_meshes_is_selected(g_project->_->paint_objects->buffer[i])) {
+				g_context->paint_object = g_project->_->paint_objects->buffer[i];
+				break;
+			}
+		}
 	}
 }
 
@@ -872,6 +880,14 @@ static bool tab_meshes_menu_delete() {
 	return false;
 }
 
+static bool tab_meshes_menu_duplicate() {
+	if (ui_menu_button(tr("Duplicate"), "ctrl+d", ICON_DUPLICATE)) {
+		sys_notify_on_next_frame(tab_meshes_duplicate_next_frame, NULL);
+		return true;
+	}
+	return false;
+}
+
 static bool tab_meshes_menu_uv_unwrap(mesh_object_t *o) {
 	if (ui_menu_button(tr("UV Unwrap"), "", ICON_NONE)) {
 		project_unwrap_mesh_box(tab_meshes_menu_objects(o));
@@ -998,6 +1014,9 @@ void tab_meshes_draw_context_menu_selected() {
 	if (tab_meshes_menu_delete()) {
 		return;
 	}
+	if (tab_meshes_menu_duplicate()) {
+		return;
+	}
 
 	ui_menu_separator();
 
@@ -1023,8 +1042,7 @@ void tab_meshes_draw_context_menu() {
 	if (tab_meshes_menu_delete()) {
 		return;
 	}
-	if (ui_menu_button(tr("Duplicate"), "ctrl+d", ICON_DUPLICATE)) {
-		ops_mesh_duplicate();
+	if (tab_meshes_menu_duplicate()) {
 		return;
 	}
 	if (ops_mesh_data_is_shared(o->data) && ui_menu_button(tr("Make Unique"), "", ICON_NONE)) {
@@ -1707,7 +1725,7 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 			g_ui->is_delete_down = false;
 			sys_notify_on_next_frame(&tab_meshes_delete_selected_next_frame, NULL);
 		}
-		if (in_focus && g_ui->is_ctrl_down && g_ui->is_key_pressed && g_ui->key_code == KEY_CODE_D) {
+		if (in_focus && !g_ui->is_typing && g_ui->is_ctrl_down && g_ui->is_key_pressed && g_ui->key_code == KEY_CODE_D) {
 			g_ui->is_key_pressed = false;
 			sys_notify_on_next_frame(&tab_meshes_duplicate_next_frame, NULL);
 		}
