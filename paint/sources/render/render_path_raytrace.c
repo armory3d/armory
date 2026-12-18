@@ -1069,7 +1069,6 @@ void render_path_raytrace_commands(bool use_live_layer) {
 	}
 	bool rebuilt = !render_path_raytrace_ready || render_path_raytrace_is_bake;
 	if (rebuilt) {
-		render_path_raytrace_ready = true;
 		if (render_path_raytrace_is_bake) {
 			render_path_raytrace_is_bake     = false;
 			render_path_raytrace_init_shader = true;
@@ -1077,6 +1076,7 @@ void render_path_raytrace_commands(bool use_live_layer) {
 		bool need_shader = render_path_raytrace_init_shader;
 		char *mode       = config_is_raytrace_fast() ? "core" : "full";
 		render_path_raytrace_raytrace_init(string("raytrace_brute_%s%s", mode, render_path_raytrace_ext), true);
+		render_path_raytrace_ready = true;
 		if (need_shader) {
 			render_path_raytrace_last_envmap = NULL;
 		}

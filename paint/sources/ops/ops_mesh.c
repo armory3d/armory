@@ -16,7 +16,8 @@ void ops_mesh_remove_merged() {
 	if (g_context->merged_object != NULL) {
 		mesh_data_delete(g_context->merged_object->data);
 		mesh_object_remove(g_context->merged_object);
-		g_context->merged_object = NULL;
+		g_context->merged_object   = NULL;
+		render_path_raytrace_ready = false;
 	}
 }
 
@@ -256,6 +257,7 @@ void ops_mesh_delete_data_uncache(void *data) {
 		}
 	}
 	mesh_data_delete(md);
+	render_path_raytrace_ready = false;
 }
 
 void ops_mesh_remove_objects(mesh_object_t_array_t *objects, mesh_object_t *keep) {
@@ -643,13 +645,10 @@ static void _ops_mesh_merge(mesh_object_t_array_t *paint_objects, bool paintable
 	if (paint_objects == NULL) {
 		paint_objects = g_project->_->paint_objects;
 	}
-	if (paint_objects->length == 0) {
-		return;
-	}
 	g_context->merged_object_is_atlas = paint_objects->length < g_project->_->paint_objects->length;
 
 	// Meshes rendered with an override material are not painted
-	mesh_object_t_array_t *paintable = paintable_only ? ops_mesh_paintable(paint_objects) : NULL;
+	mesh_object_t_array_t *paintable = paintable_only && paint_objects->length > 0 ? ops_mesh_paintable(paint_objects) : NULL;
 	if (paintable != NULL) {
 		paint_objects = paintable;
 	}
@@ -658,8 +657,11 @@ static void _ops_mesh_merge(mesh_object_t_array_t *paint_objects, bool paintable
 			ops_mesh_remove_merged();
 			ops_mesh_merged_toggled();
 		}
-		ops_mesh_merged_stale = false;
-		array_delete(paintable);
+		ops_mesh_merged_stale      = false;
+		render_path_raytrace_ready = false;
+		if (paintable != NULL) {
+			array_delete(paintable);
+		}
 		return;
 	}
 

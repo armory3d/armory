@@ -25,7 +25,6 @@ bool render_path_raytrace_bake_commands(void (*parse_paint_material)(bool)) {
 
 		bool rebuild = !(render_path_raytrace_ready && render_path_raytrace_is_bake && render_path_raytrace_bake_last_bake_type != g_context->bake_type);
 		render_path_raytrace_bake_last_bake_type = g_context->bake_type;
-		render_path_raytrace_ready               = true;
 		render_path_raytrace_is_bake             = true;
 		render_path_raytrace_last_envmap         = NULL;
 		render_path_raytrace_bake_last_layer     = NULL;
@@ -81,6 +80,7 @@ bool render_path_raytrace_bake_commands(void (*parse_paint_material)(bool)) {
 
 		render_path_raytrace_init_shader = true;
 		render_path_raytrace_raytrace_init(render_path_raytrace_bake_get_bake_shader_name(), rebuild);
+		render_path_raytrace_ready = true;
 
 		return false;
 	}
