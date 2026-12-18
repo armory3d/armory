@@ -2631,7 +2631,18 @@ void gpu_constant_buffer_unlock(gpu_buffer_t *buffer) {
 	buffer->data = NULL;
 }
 
+static VkBuffer vb_buf_last[GPU_RAYTRACE_MAX_OBJECTS];
+static VkBuffer ib_buf_last[GPU_RAYTRACE_MAX_OBJECTS];
+
 void gpu_buffer_destroy_internal(gpu_buffer_t *buffer) {
+	for (int i = 0; i < GPU_RAYTRACE_MAX_OBJECTS; ++i) {
+		if (vb_buf_last[i] == buffer->impl.buf) {
+			vb_buf_last[i] = VK_NULL_HANDLE;
+		}
+		if (ib_buf_last[i] == buffer->impl.buf) {
+			ib_buf_last[i] = VK_NULL_HANDLE;
+		}
+	}
 	vkFreeMemory(device, buffer->impl.mem, NULL);
 	vkDestroyBuffer(device, buffer->impl.buf, NULL);
 }
@@ -2681,10 +2692,8 @@ static gpu_texture_t                *texrank;
 static gpu_texture_t                *texenv_cdf;
 static gpu_texture_t                *geometry_tex[GPU_RAYTRACE_MAX_OBJECTS][3]; // NULL uses the shared textures
 static gpu_buffer_t                 *vb[GPU_RAYTRACE_MAX_OBJECTS];
-static gpu_buffer_t                 *vb_last[GPU_RAYTRACE_MAX_OBJECTS];
 static uint32_t                      vb_version_last[GPU_RAYTRACE_MAX_OBJECTS];
 static gpu_buffer_t                 *ib[GPU_RAYTRACE_MAX_OBJECTS];
-static gpu_buffer_t                 *ib_last[GPU_RAYTRACE_MAX_OBJECTS];
 static uint32_t                      ib_version_last[GPU_RAYTRACE_MAX_OBJECTS];
 static VkDeviceSize                  blas_cap[GPU_RAYTRACE_MAX_OBJECTS];
 static VkDeviceSize                  tlas_cap          = 0;
@@ -3425,13 +3434,15 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 	int  prev_vb_count                   = vb_count_last;
 	bool dirty[GPU_RAYTRACE_MAX_OBJECTS] = {0};
 	for (int i = 0; i < GPU_RAYTRACE_MAX_OBJECTS; ++i) {
+		VkBuffer vb_buf     = vb[i] != NULL ? vb[i]->impl.buf : VK_NULL_HANDLE;
+		VkBuffer ib_buf     = (vb[i] != NULL && ib[i] != NULL) ? ib[i]->impl.buf : VK_NULL_HANDLE;
 		uint32_t vb_version = vb[i] != NULL ? vb[i]->version : 0;
 		uint32_t ib_version = (vb[i] != NULL && ib[i] != NULL) ? ib[i]->version : 0;
-		if (vb_last[i] != vb[i] || ib_last[i] != ib[i] || vb_version_last[i] != vb_version || ib_version_last[i] != ib_version) {
+		if (vb_buf_last[i] != vb_buf || ib_buf_last[i] != ib_buf || vb_version_last[i] != vb_version || ib_version_last[i] != ib_version) {
 			dirty[i] = true;
 		}
-		vb_last[i]         = vb[i];
-		ib_last[i]         = ib[i];
+		vb_buf_last[i]     = vb_buf;
+		ib_buf_last[i]     = ib_buf;
 		vb_version_last[i] = vb_version;
 		ib_version_last[i] = ib_version;
 	}
