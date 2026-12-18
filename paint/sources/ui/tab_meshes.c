@@ -1559,21 +1559,18 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 	}
 
 	// Eye icon
-	f32_array_t *row = f32_array_create_from_raw_tmp(
-	    (f32[]){
-	        0.08,
-	    },
-	    1);
-	ui_row(row);
-	gpu_texture_t *icons = resource_get("icons.k");
-	rect_t        *r     = resource_tile18(icons, o->base->visible ? ICON18_EYE_ON : ICON18_EYE_OFF);
-	f32            eye_h = 18 * UI_SCALE();
-	g_ui->_x             = uix + 4;
-	g_ui->_y             = compact ? uiy + (UI_ELEMENT_H() - eye_h) / 2.0 : uiy + 3 + center;
-	i32 col              = g_theme->HOVER_COL + 0x00282828;
+	gpu_texture_t *icons     = resource_get("icons.k");
+	rect_t        *r         = resource_tile18(icons, o->base->visible ? ICON18_EYE_ON : ICON18_EYE_OFF);
+	i32            eye_h     = 18 * UI_SCALE();
+	g_ui->_x                 = uix + 4 * UI_SCALE();
+	g_ui->_y                 = compact ? uiy + (UI_ELEMENT_H() - eye_h) / 2.0 : uiy + 3 + center;
+	g_ui->_w                 = eye_h;
+	g_ui->image_scroll_align = false;
+	i32 col                  = g_theme->HOVER_COL + 0x00282828;
 	if (ui_sub_image(icons, col, eye_h, r->x, r->y, r->w, r->h) == UI_STATE_RELEASED) {
 		tab_meshes_toggle_visible(o);
 	}
+	g_ui->image_scroll_align = true;
 
 	// Nested offset
 	i32 depth    = tab_meshes_depth(o);
