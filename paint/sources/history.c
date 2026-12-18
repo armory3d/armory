@@ -83,6 +83,8 @@ char *history_action_to_string(history_action_t action) {
 		return tr("Edit Swatch");
 	case HISTORY_ACTION_OBJECT_TRANSFORM:
 		return tr("Transform Object");
+	case HISTORY_ACTION_OBJECT_SELECT:
+		return tr("Select Object");
 	case HISTORY_ACTION_EDIT_MESH:
 		return tr("Edit Mesh");
 	}
@@ -101,6 +103,10 @@ static void history_step_free(history_step_t *step) {
 	if (step->mesh_data != NULL && ops_mesh_data_owner(step->mesh_data) < 0 && !nodes_mesh_holds(step->mesh_data)) {
 		ops_mesh_delete_data_uncache(step->mesh_data);
 	}
+	if (step->select_objects != NULL) {
+		array_delete(step->select_objects);
+	}
+	free(step->transforms);
 	free(step);
 }
 
@@ -302,30 +308,117 @@ void history_swap_swatch(history_step_t *step) {
 }
 
 void history_swap_object_transform(history_step_t *step) {
-	object_t    *o = g_project->_->paint_objects->buffer[step->object]->base;
-	transform_t *t = o->transform;
+	for (i32 i = 0; i < step->transforms_count; ++i) {
+		history_transform_t *tr = &step->transforms[i];
+		if (tr->object < 0 || tr->object >= g_project->_->paint_objects->length) {
+			continue;
+		}
+		object_t    *o = g_project->_->paint_objects->buffer[tr->object]->base;
+		transform_t *t = o->transform;
 
-	vec4_t loc         = t->loc;
-	quat_t rot         = t->rot;
-	vec4_t scale       = t->scale;
-	t->loc             = step->object_loc;
-	t->rot             = step->object_rot;
-	t->scale           = step->object_scale;
-	step->object_loc   = loc;
-	step->object_rot   = rot;
-	step->object_scale = scale;
+		vec4_t loc   = t->loc;
+		quat_t rot   = t->rot;
+		vec4_t scale = t->scale;
+		t->loc       = tr->loc;
+		t->rot       = tr->rot;
+		t->scale     = tr->scale;
+		tr->loc      = loc;
+		tr->rot      = rot;
+		tr->scale    = scale;
 
-	transform_build_matrix(t);
-	transform_compute_dim(t);
+		transform_build_matrix(t);
+		transform_compute_dim(t);
 
-	physics_body_t *pb = o->_->body;
-	if (pb != NULL) {
-		physics_body_sync_transform(pb);
-		sim_world_collider_moved();
+		physics_body_t *pb = o->_->body;
+		if (pb != NULL) {
+			physics_body_sync_transform(pb);
+			sim_world_collider_moved();
+		}
 	}
 	ops_mesh_transform_changed();
-	context_select_paint_object(g_project->_->paint_objects->buffer[step->object]);
+	if (step->object >= 0 && step->object < g_project->_->paint_objects->length) {
+		context_deselected_uid = -1;
+		context_select_paint_object(g_project->_->paint_objects->buffer[step->object]);
+	}
 	ui_header_handle->redraws = 2;
+}
+
+static i32_array_t *history_select_prev        = NULL;
+static i32          history_select_prev_active = -1;
+
+static i32_array_t *history_capture_selection(i32 *active_uid) {
+	i32_array_t *uids = i32_array_create(0);
+	*active_uid       = g_context->paint_object != NULL ? g_context->paint_object->base->uid : -1;
+	if (context_object_deselected() || g_context->paint_object == NULL) {
+		return uids;
+	}
+	mesh_object_t_array_t *selected = tab_meshes_get_selected();
+	if (selected->length > 0) {
+		for (i32 i = 0; i < selected->length; ++i) {
+			i32_array_push(uids, selected->buffer[i]->base->uid);
+		}
+	}
+	else {
+		i32_array_push(uids, g_context->paint_object->base->uid);
+	}
+	array_delete(selected);
+	return uids;
+}
+
+static bool history_selection_equals(i32_array_t *a, i32 active_a, i32_array_t *b, i32 active_b) {
+	if (a->length != b->length) {
+		return false;
+	}
+	if (a->length > 0 && active_a != active_b) {
+		return false;
+	}
+	for (i32 i = 0; i < a->length; ++i) {
+		if (a->buffer[i] != b->buffer[i]) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static mesh_object_t *history_find_object_by_uid(i32 uid) {
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		if (g_project->_->paint_objects->buffer[i]->base->uid == uid) {
+			return g_project->_->paint_objects->buffer[i];
+		}
+	}
+	return NULL;
+}
+
+void history_swap_object_select(history_step_t *step) {
+	i32          cur_active = -1;
+	i32_array_t *cur_uids   = history_capture_selection(&cur_active);
+
+	mesh_object_t_array_t *objects = any_array_create_from_raw((void *[]){}, 0);
+	for (i32 i = 0; step->select_objects != NULL && i < step->select_objects->length; ++i) {
+		mesh_object_t *o = history_find_object_by_uid(step->select_objects->buffer[i]);
+		if (o != NULL) {
+			any_array_push(objects, o);
+		}
+	}
+	if (objects->length > 0) {
+		mesh_object_t *active = history_find_object_by_uid(step->select_active);
+		if (active != NULL && array_index_of(objects, active) >= 0) {
+			g_context->paint_object = active;
+		}
+		else {
+			g_context->paint_object = objects->buffer[0];
+		}
+	}
+	tab_meshes_select_objects(objects);
+	if (g_context->paint_object != NULL && !context_object_deselected()) {
+		tab_meshes_reveal_slot(g_context->paint_object);
+	}
+
+	if (step->select_objects != NULL) {
+		array_delete(step->select_objects);
+	}
+	step->select_objects = cur_uids;
+	step->select_active  = cur_active;
 }
 
 void history_swap_edit_mesh(history_step_t *step) {
@@ -575,6 +668,9 @@ void history_undo() {
 		}
 		else if (step->action == HISTORY_ACTION_OBJECT_TRANSFORM) {
 			history_swap_object_transform(step);
+		}
+		else if (step->action == HISTORY_ACTION_OBJECT_SELECT) {
+			history_swap_object_select(step);
 		}
 		else if (step->action == HISTORY_ACTION_EDIT_MESH) {
 			history_swap_edit_mesh(step);
@@ -860,6 +956,9 @@ void history_redo() {
 		else if (step->action == HISTORY_ACTION_OBJECT_TRANSFORM) {
 			history_swap_object_transform(step);
 		}
+		else if (step->action == HISTORY_ACTION_OBJECT_SELECT) {
+			history_swap_object_select(step);
+		}
 		else if (step->action == HISTORY_ACTION_EDIT_MESH) {
 			history_swap_edit_mesh(step);
 		}
@@ -920,6 +1019,10 @@ void history_redo() {
 }
 
 void history_reset() {
+	if (history_select_prev != NULL) {
+		array_delete(history_select_prev);
+		history_select_prev = NULL;
+	}
 	if (history_steps != NULL) {
 		for (i32 i = 0; i < history_steps->length; ++i) {
 			history_step_free(history_steps->buffer[i]);
@@ -1234,18 +1337,65 @@ void history_duplicate_brush() {
 	step->canvas         = ops_clone_canvas(g_context->brush->canvas);
 }
 
-void history_object_transform(mesh_object_t *o, vec4_t loc, quat_t rot, vec4_t scale) {
-	if (array_index_of(g_project->_->paint_objects, o) == -1) {
+void history_object_transforms(mesh_object_t **objects, vec4_t *locs, quat_t *rots, vec4_t *scales, i32 count) {
+	if (count <= 0) {
+		return;
+	}
+	history_transform_t *transforms = malloc(sizeof(history_transform_t) * count);
+	i32                  n          = 0;
+	for (i32 i = 0; i < count; ++i) {
+		i32 idx = array_index_of(g_project->_->paint_objects, objects[i]);
+		if (idx == -1) {
+			continue;
+		}
+		transforms[n].object = idx;
+		transforms[n].loc    = locs[i];
+		transforms[n].rot    = rots[i];
+		transforms[n].scale  = scales[i];
+		++n;
+	}
+	if (n == 0) {
+		free(transforms);
 		return;
 	}
 	mesh_object_t *prev     = g_context->paint_object;
-	g_context->paint_object = o;
+	g_context->paint_object = g_project->_->paint_objects->buffer[transforms[0].object];
 	history_step_t *step    = history_push(HISTORY_ACTION_OBJECT_TRANSFORM);
 	g_context->paint_object = prev;
 
-	step->object_loc   = loc;
-	step->object_rot   = rot;
-	step->object_scale = scale;
+	step->transforms       = transforms;
+	step->transforms_count = n;
+}
+
+void history_object_transform(mesh_object_t *o, vec4_t loc, quat_t rot, vec4_t scale) {
+	history_object_transforms(&o, &loc, &rot, &scale, 1);
+}
+
+void history_object_select_begin() {
+	if (history_select_prev != NULL) {
+		array_delete(history_select_prev);
+	}
+	history_select_prev = history_capture_selection(&history_select_prev_active);
+}
+
+bool history_object_select_end() {
+	if (history_select_prev == NULL) {
+		return false;
+	}
+	i32          cur_active = -1;
+	i32_array_t *cur_uids   = history_capture_selection(&cur_active);
+	bool         changed    = !history_selection_equals(history_select_prev, history_select_prev_active, cur_uids, cur_active);
+	array_delete(cur_uids);
+	if (changed) {
+		history_step_t *step = history_push(HISTORY_ACTION_OBJECT_SELECT);
+		step->select_objects = history_select_prev;
+		step->select_active  = history_select_prev_active;
+		history_select_prev  = NULL;
+		return true;
+	}
+	array_delete(history_select_prev);
+	history_select_prev = NULL;
+	return false;
 }
 
 void history_edit_mesh(mesh_object_t *o, mesh_data_t *prev_data, char *name) {

@@ -612,6 +612,13 @@ typedef struct node_shader_context {
 	struct material       *material;
 } node_shader_context_t;
 
+typedef struct history_transform {
+	i32    object;
+	vec4_t loc;
+	quat_t rot;
+	vec4_t scale;
+} history_transform_t;
+
 typedef struct history_step {
 	char                        *name;
 	history_action_t             action;
@@ -635,9 +642,10 @@ typedef struct history_step {
 	i32                          swatch;
 	struct swatch_color         *swatch_color;
 	struct swatch_color_t_array *swatch_colors;
-	vec4_t                       object_loc;
-	quat_t                       object_rot;
-	vec4_t                       object_scale;
+	history_transform_t         *transforms;
+	i32                          transforms_count;
+	i32_array_t                 *select_objects; // Selected object uids, empty when deselected
+	i32                          select_active;  // Active paint object uid
 	struct mesh_data            *mesh_data;
 	struct slot_layer_t_array   *merge_layers; // Range of the layer array on the other side of a merge
 	i32_array_t                 *merge_parents;

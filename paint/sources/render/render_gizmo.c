@@ -131,23 +131,47 @@ static void gizmo_others_transform(vec4_t pivot, vec4_t offset, f32 delta) {
 	}
 }
 
-static bool gizmo_others_end() {
-	bool changed = false;
+static bool gizmo_transform_end() {
+	i32             cap     = 1 + (gizmo_others != NULL ? gizmo_others->length : 0);
+	mesh_object_t **objects = malloc(sizeof(mesh_object_t *) * cap);
+	vec4_t         *locs    = malloc(sizeof(vec4_t) * cap);
+	quat_t         *rots    = malloc(sizeof(quat_t) * cap);
+	vec4_t         *scales  = malloc(sizeof(vec4_t) * cap);
+	i32             count   = 0;
+
+	transform_t *t = g_context->paint_object->base->transform;
+	if (!vec4_equals(t->loc, gizmo_undo_loc) || !gizmo_quat_equals(t->rot, gizmo_undo_rot) || !vec4_equals(t->scale, gizmo_undo_scale)) {
+		objects[count] = g_context->paint_object;
+		locs[count]    = gizmo_undo_loc;
+		rots[count]    = gizmo_undo_rot;
+		scales[count]  = gizmo_undo_scale;
+		++count;
+	}
 	for (i32 i = 0; gizmo_others != NULL && i < gizmo_others->length; ++i) {
 		mesh_object_t *o = gizmo_others->buffer[i];
 		if (array_index_of(g_project->_->paint_objects, o) < 0) {
 			continue;
 		}
-		transform_t *t = o->base->transform;
-		if (!vec4_equals(t->loc, gizmo_others_loc[i]) || !gizmo_quat_equals(t->rot, gizmo_others_rot[i]) || !vec4_equals(t->scale, gizmo_others_scale[i])) {
-			history_object_transform(o, gizmo_others_loc[i], gizmo_others_rot[i], gizmo_others_scale[i]);
-			changed = true;
+		transform_t *ot = o->base->transform;
+		if (!vec4_equals(ot->loc, gizmo_others_loc[i]) || !gizmo_quat_equals(ot->rot, gizmo_others_rot[i]) || !vec4_equals(ot->scale, gizmo_others_scale[i])) {
+			objects[count] = o;
+			locs[count]    = gizmo_others_loc[i];
+			rots[count]    = gizmo_others_rot[i];
+			scales[count]  = gizmo_others_scale[i];
+			++count;
 		}
 	}
 	if (gizmo_others != NULL) {
 		gizmo_others->length = 0;
 	}
-	return changed;
+	if (count > 0) {
+		history_object_transforms(objects, locs, rots, scales, count);
+	}
+	free(objects);
+	free(locs);
+	free(rots);
+	free(scales);
+	return count > 0;
 }
 
 // Selection rect of the cursor tool, dragged from a click which did not hit the gizmo
@@ -158,10 +182,11 @@ static f32  gizmo_rect_y       = 0.0;
 
 static void gizmo_rect_start() {
 	if (ops_tool_input_enabled()) {
-		gizmo_rect_pressed = true;
-		gizmo_rect_active  = false;
-		gizmo_rect_x       = mouse_x;
-		gizmo_rect_y       = mouse_y;
+		gizmo_rect_pressed            = true;
+		gizmo_rect_active             = false;
+		gizmo_rect_x                  = mouse_x;
+		gizmo_rect_y                  = mouse_y;
+		render_gizmo_rect_undo_pushed = false;
 	}
 }
 
@@ -217,8 +242,15 @@ static void gizmo_rect_update() {
 			any_array_push(objects, o);
 		}
 	}
+	if (!render_gizmo_rect_undo_pushed) {
+		history_object_select_begin();
+	}
 	keyboard_down("shift") ? tab_meshes_add_objects(objects) : tab_meshes_select_objects(objects);
-	g_context->ddirty = 2;
+	if (!render_gizmo_rect_undo_pushed) {
+		history_object_select_end();
+	}
+	render_gizmo_rect_undo_pushed = false;
+	g_context->ddirty             = 2;
 }
 
 void render_gizmo_render_rect() {
@@ -350,7 +382,9 @@ void render_gizmo_update() {
 		                      g_context->scale_z || g_context->rotate_x || g_context->rotate_y || g_context->rotate_z;
 		if (!rect_pressed && !gizmo_dragging && keyboard_started("escape") && ui_base_show && !ui_menu_show && !g_ui->is_typing && context_in_3d_view() &&
 		    !context_object_deselected()) {
+			history_object_select_begin();
 			tab_meshes_select_objects(any_array_create_from_raw((void *[]){}, 0));
+			history_object_select_end();
 			g_context->ddirty = 2;
 		}
 	}
@@ -588,14 +622,8 @@ void render_gizmo_update() {
 		g_context->rotate_x = g_context->rotate_y = g_context->rotate_z = false;
 
 		if (gizmo_undo_stored) {
-			gizmo_undo_stored    = false;
-			transform_t *t       = paint_object->transform;
-			bool         changed = gizmo_others_end();
-			if (!vec4_equals(t->loc, gizmo_undo_loc) || !gizmo_quat_equals(t->rot, gizmo_undo_rot) || !vec4_equals(t->scale, gizmo_undo_scale)) {
-				history_object_transform(g_context->paint_object, gizmo_undo_loc, gizmo_undo_rot, gizmo_undo_scale);
-				changed = true;
-			}
-			if (changed) {
+			gizmo_undo_stored = false;
+			if (gizmo_transform_end()) {
 				ops_mesh_transform_changed();
 			}
 		}

@@ -685,6 +685,7 @@ void render_path_paint_commands_paint(bool dilation) {
 		if (g_context->pick_object_id) {
 			mesh_object_t *o   = render_path_paint_pick_object();
 			bool           hit = o != NULL;
+			history_object_select_begin();
 			if (hit) {
 				if (keyboard_down("shift")) {
 					// Added to the selection, the clicked mesh becomes the active one
@@ -711,6 +712,9 @@ void render_path_paint_commands_paint(bool dilation) {
 				// Nothing to outline, the mesh stays selected in the meshes tab
 				tab_meshes_select_objects(any_array_create_from_raw((void *[]){}, 0));
 				g_context->ddirty = 2;
+			}
+			if (history_object_select_end()) {
+				render_gizmo_rect_undo_pushed = true;
 			}
 
 			g_context->pick_object_id = false;

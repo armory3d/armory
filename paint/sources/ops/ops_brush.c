@@ -57,7 +57,7 @@ void ops_brush_update() {
 						g_context->last_paint_vec_y = g_context->last_paint_y;
 					}
 
-					history_push_undo = g_context->tool < TOOL_TYPE_PLUGIN; // Plugin tools do not paint layers
+					history_push_undo = g_context->tool < TOOL_TYPE_PLUGIN && g_context->tool != TOOL_TYPE_CURSOR; // Plugin and cursor tools do not paint layers
 
 					if (g_context->tool == TOOL_TYPE_CLONE && g_context->clone_start_x >= 0.0) { // Clone delta
 						g_context->clone_delta_x = (g_context->clone_start_x - mx) / (float)ww;

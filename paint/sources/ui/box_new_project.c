@@ -22,6 +22,7 @@ void project_fetch_default_meshes() {
 #ifdef WITH_EMBED
 		any_array_push(project_default_mesh_list, "cube_bevel");
 #endif
+		array_sort((any_array_t *)project_default_mesh_list, NULL);
 
 		if (g_context->project_type == -1) {
 			g_context->project_type = string_array_index_of(project_default_mesh_list, "cube_bevel");
