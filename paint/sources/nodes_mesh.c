@@ -71,37 +71,37 @@ void nodes_mesh_init() {
 	nodes_mesh_node_vectors = any_map_create();
 
 	nodes_mesh_input = any_array_create(0);
-	mesh_input_node_init();
-	mesh_shape_node_init();
-	mesh_object_node_init();
 	mesh_image_node_init();
 	mesh_layer_mask_node_init();
+	mesh_object_node_init();
+	mesh_input_node_init();
+	mesh_shape_node_init();
 
 	nodes_mesh_modifier = any_array_create(0);
-	mesh_transform_node_init();
 	mesh_array_node_init();
-	mesh_scatter_node_init();
-	mesh_mirror_node_init();
-	mesh_subdivide_node_init();
-	mesh_smooth_node_init();
-	mesh_decimate_node_init();
 	mesh_bevel_node_init();
-	mesh_displace_node_init();
-	mesh_fluid_node_init();
 	mesh_cloth_node_init();
-	mesh_fracture_node_init();
-	mesh_smoke_node_init();
+	mesh_decimate_node_init();
+	mesh_displace_node_init();
 	mesh_fire_node_init();
+	mesh_fluid_node_init();
+	mesh_fracture_node_init();
+	mesh_mirror_node_init();
 	mesh_ocean_node_init();
+	mesh_scatter_node_init();
 	mesh_script_node_init();
+	mesh_smoke_node_init();
+	mesh_smooth_node_init();
+	mesh_subdivide_node_init();
+	mesh_transform_node_init();
 
 	nodes_mesh_combine = any_array_create(0);
-	mesh_join_node_init();
 	mesh_boolean_node_init();
+	mesh_join_node_init();
 
 	nodes_mesh_utilities = any_array_create(0);
-	mesh_value_node_init();
 	mesh_math_node_init();
+	mesh_value_node_init();
 	mesh_vector_node_init();
 
 	nodes_mesh_group = any_array_create(0);
