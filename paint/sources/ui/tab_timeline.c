@@ -2320,8 +2320,13 @@ void tab_timeline_draw_stage_menu() {
 	}
 }
 
+static f32 tab_timeline_clip_bottom = 0.0f;
+
 static bool tab_timeline_input_in_rect(f32 x, f32 y, f32 w, f32 h) {
-	if (g_ui->scissor && g_ui->input_y < g_ui->_window_y + g_ui->window_header_h) {
+	if (g_ui->scissor && (g_ui->input_y < g_ui->_window_y + g_ui->window_header_h || g_ui->input_y >= g_ui->_window_y + tab_timeline_clip_bottom)) {
+		return false;
+	}
+	if (g_ui->current_window->scroll_enabled && g_ui->input_x >= g_ui->_window_x + g_ui->_window_w - UI_SCROLL_W()) {
 		return false;
 	}
 	return g_ui->input_x > g_ui->_window_x + x && g_ui->input_x < g_ui->_window_x + x + w && g_ui->input_y > g_ui->_window_y + y &&
@@ -2423,10 +2428,16 @@ void tab_timeline_draw(i32 *htab) {
 		f32 start_y         = g_ui->_y;
 		i32 font_h          = draw_font_height(g_font, g_ui->font_size);
 		i32 strip_h         = (i32)(g_theme->ELEMENT_H * UI_SCALE());
-		f32 track_w         = g_ui->_window_w - start_x;
+		f32 scrollbar_h     = math_floor(8.0f * UI_SCALE());
+		f32 scrollbar_y     = g_ui->_window_h - scrollbar_h;
+		f32 track_w         = math_max(0.0f, g_ui->_w - layer_name_w);
 		i32 visible         = (i32)(track_w / frame_w);
 		i32 max_scroll      = math_max(tab_timeline_max_frames - visible, 0);
 		tab_timeline_scroll = (i32)math_min(math_max(tab_timeline_scroll, 0), max_scroll);
+
+		i32 clip_y               = (i32)g_ui->window_header_h;
+		tab_timeline_clip_bottom = scrollbar_y;
+		draw_scissor(0, clip_y, g_ui->_window_w, math_max(0, (i32)scrollbar_y - clip_y));
 
 		// Frame number labels every 5 frames
 		draw_set_color(g_theme->LABEL_COL);
@@ -2688,30 +2699,36 @@ void tab_timeline_draw(i32 *htab) {
 			vis_row++;
 		}
 
-		// Scrollbar
-		f32 scrollbar_h = 8.0f * UI_SCALE();
-		f32 scrollbar_y = start_y + font_h + 2 + vis_row * strip_h;
-		f32 handle_w    = track_w * (f32)visible / tab_timeline_max_frames;
-		f32 handle_x    = start_x + (max_scroll > 0 ? tab_timeline_scroll * (track_w - handle_w) / max_scroll : 0);
+		// Sticky horizontal scrollbar at bottom
+		f32 rows_end_y = start_y + font_h + 2 + vis_row * strip_h;
+		draw_scissor(0, clip_y, g_ui->_window_w, math_max(0, g_ui->_window_h - clip_y));
+		tab_timeline_clip_bottom = g_ui->_window_h;
+
+		f32 handle_w = tab_timeline_max_frames > 0 ? math_min(track_w, track_w * (f32)visible / tab_timeline_max_frames) : track_w;
+		f32 handle_x = start_x + (max_scroll > 0 ? tab_timeline_scroll * (track_w - handle_w) / max_scroll : 0);
 
 		draw_set_color(base_darker(g_theme->BUTTON_COL, 0x00101010));
 		draw_filled_rect(start_x, scrollbar_y, track_w, scrollbar_h);
 		draw_set_color(g_theme->BUTTON_COL + 0x00202020);
 		draw_filled_rect(handle_x, scrollbar_y, handle_w, scrollbar_h);
+		draw_flush();
 
 		if (g_ui->input_started && tab_timeline_input_in_rect(start_x, scrollbar_y, track_w, scrollbar_h)) {
 			tab_timeline_scrolling     = true;
 			tab_timeline_scroll_drag_x = g_ui->input_x;
 			tab_timeline_scroll_drag_v = tab_timeline_scroll;
 		}
-		if (g_ui->input_released) {
+		if (g_ui->input_released || !g_ui->input_down) {
 			tab_timeline_scrolling  = false;
 			tab_timeline_pressed_id = -1;
 		}
-		if (tab_timeline_scrolling && g_ui->input_down && max_scroll > 0) {
+		if (tab_timeline_scrolling && g_ui->input_down && max_scroll > 0 && track_w > handle_w) {
 			f32 delta           = g_ui->input_x - tab_timeline_scroll_drag_x;
 			tab_timeline_scroll = (i32)(tab_timeline_scroll_drag_v + delta * max_scroll / (track_w - handle_w));
 			tab_timeline_scroll = (i32)math_min(math_max(tab_timeline_scroll, 0), max_scroll);
+		}
+		if (tab_timeline_scrolling) {
+			g_ui->current_window->redraws = 2;
 		}
 
 		// Delete keyframe / script
@@ -2731,6 +2748,6 @@ void tab_timeline_draw(i32 *htab) {
 		}
 
 		draw_set_color(0xffffffff);
-		g_ui->_y = scrollbar_y + scrollbar_h + 2;
+		g_ui->_y = rows_end_y + scrollbar_h;
 	}
 }
