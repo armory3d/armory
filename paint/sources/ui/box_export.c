@@ -451,16 +451,18 @@ void box_export_tab_export_mesh(i32 *tab) {
 		    (void *[]){
 		        "obj",
 		        "arm",
+		        "abc",
 		        "glb",
 		    },
-		    3);
+		    4);
 #else
 		string_array_t *export_mesh_format_combo = any_array_create_from_raw_tmp(
 		    (void *[]){
 		        "obj",
 		        "arm",
+		        "abc",
 		    },
-		    2);
+		    3);
 #endif
 
 		ui_combo((int *)&g_context->export_mesh_format, export_mesh_format_combo, tr("Format"), true, UI_ALIGN_LEFT, true);
@@ -498,6 +500,10 @@ void box_export_tab_export_mesh(i32 *tab) {
 
 		if (g_context->export_mesh_format == MESH_FORMAT_GLB) {
 			ui_check(&g_context->export_mesh_embed_textures, tr("Embed Textures"), "");
+		}
+		else if (g_context->export_mesh_format == MESH_FORMAT_ABC) {
+			ui_text(string_tmp("%s %s @ %s fps", i32_to_string(tab_timeline_get_max_frames()), tr("frames"), i32_to_string(tab_timeline_get_frame_rate())),
+			        UI_ALIGN_LEFT, 0x00000000);
 		}
 
 		ui_row2();

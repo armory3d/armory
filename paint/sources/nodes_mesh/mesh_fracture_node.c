@@ -2889,6 +2889,240 @@ mesh_geo_t *mesh_fracture_node_eval(ui_node_t *node) {
 	return g;
 }
 
+i32 mesh_fracture_chunk_count(mesh_fracture_t *fr) {
+	return fr != NULL ? fr->np : 0;
+}
+
+bool mesh_fracture_is_solid(mesh_fracture_t *fr) {
+	return fr != NULL && fr->mode == FRACTURE_MODE_SOLID && fr->cpos != NULL;
+}
+
+bool mesh_fracture_any_released(mesh_fracture_t *fr, const f32 *frm) {
+	if (fr == NULL || frm == NULL) {
+		return false;
+	}
+	for (i32 p = 0; p < fr->np; ++p) {
+		if (frm[p * FRACTURE_PS + 7] > 0.5f) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool mesh_fracture_chunk_mesh(mesh_fracture_t *fr, i32 p, const f32 **pos, const f32 **nor, const f32 **tex, const u32 **ind, i32 *vc, i32 *ic) {
+	if (fr == NULL || fr->cpos == NULL || p < 0 || p >= fr->np) {
+		return false;
+	}
+	i32 vs = fr->cv_start[p], ve = fr->cv_start[p + 1];
+	i32 is = fr->ci_start[p], ie = fr->ci_start[p + 1];
+	*pos = fr->cpos + vs * 3;
+	*nor = fr->cnor + vs * 3;
+	*tex = fr->ctex + vs * 2;
+	*ind = fr->cind + is;
+	*vc  = ve - vs;
+	*ic  = ie - is;
+	return *vc > 0 && *ic >= 3;
+}
+
+bool mesh_fracture_shell_build(mesh_fracture_t *fr, mesh_object_t *o, ui_node_t *node, f32 **out_pos, f32 **out_nor, f32 **out_tex, u32 **out_ind,
+                               i32 **out_vstart, i32 **out_istart) {
+	if (fr == NULL || o == NULL || node == NULL || fr->pid == NULL || fr->th == NULL) {
+		return false;
+	}
+	mesh_nodes_t *slot = nodes_mesh_get(o, false);
+	if (slot == NULL) {
+		return false;
+	}
+	nodes_mesh_eval_canvas      = slot->canvas;
+	nodes_mesh_eval_slot        = slot;
+	nodes_mesh_eval_object      = o;
+	nodes_mesh_eval_unwrap      = false;
+	nodes_mesh_eval_depth       = 0;
+	nodes_mesh_eval_reads_frame = false;
+	nodes_mesh_group_reset_eval();
+	mesh_geo_t *in         = nodes_mesh_eval_input(node, 0);
+	nodes_mesh_eval_object = NULL;
+	mesh_image_node_clear();
+	if (in == NULL || in->index_count / 3 != fr->nt || in->vertex_count != fr->nv) {
+		if (in != NULL) {
+			ops_geo_free(in);
+		}
+		return false;
+	}
+	nodes_mesh_geo_transform(in, o->base->transform->world);
+
+	i32  np     = fr->np;
+	i32  nt     = fr->nt;
+	i32 *pid    = fr->pid;
+	i32 *counts = calloc((size_t)np, sizeof(i32));
+	for (i32 t = 0; t < nt; ++t) {
+		if (pid[t] >= 0 && pid[t] < np) {
+			counts[pid[t]]++;
+		}
+	}
+	i32 *vs = malloc((size_t)(np + 1) * sizeof(i32));
+	i32 *is = malloc((size_t)(np + 1) * sizeof(i32));
+	i32 *vc = calloc((size_t)np, sizeof(i32));
+	i32 *ic = calloc((size_t)np, sizeof(i32));
+	vs[0]   = 0;
+	is[0]   = 0;
+	for (i32 p = 0; p < np; ++p) {
+		vs[p + 1] = vs[p] + counts[p] * 18;
+		is[p + 1] = is[p] + counts[p] * 24;
+	}
+	i32  tot_v = vs[np];
+	i32  tot_i = is[np];
+	f32 *op    = malloc((size_t)tot_v * 3 * sizeof(f32) + 1);
+	f32 *on    = malloc((size_t)tot_v * 3 * sizeof(f32) + 1);
+	f32 *ot    = malloc((size_t)tot_v * 2 * sizeof(f32) + 1);
+	u32 *oi    = malloc((size_t)tot_i * sizeof(u32) + 1);
+
+	f32 *ip  = in->pos;
+	f32 *inn = in->nor;
+	f32 *it  = in->tex;
+	u32 *ii  = in->ind;
+	f32 *pc  = fr->pc;
+	f32 *th  = fr->th;
+	for (i32 t = 0; t < nt; ++t) {
+		i32 p = pid[t];
+		if (p < 0 || p >= np) {
+			continue;
+		}
+		f32 cx = pc[p * 4], cy = pc[p * 4 + 1], cz = pc[p * 4 + 2];
+		i32 lv = vc[p];
+		i32 gv = vs[p] + lv;
+		i32 gi = is[p] + ic[p];
+		vc[p] += 18;
+		ic[p] += 24;
+
+		for (i32 k = 0; k < 3; ++k) {
+			i32 s  = (i32)ii[t * 3 + k];
+			f32 x  = ip[s * 3] - cx, y = ip[s * 3 + 1] - cy, z = ip[s * 3 + 2] - cz;
+			f32 ix = x - inn[s * 3] * th[s], iy = y - inn[s * 3 + 1] * th[s], iz = z - inn[s * 3 + 2] * th[s];
+			i32 kn               = k == 2 ? 0 : k + 1;
+			i32 j                = k + 3;
+			op[(gv + k) * 3]     = x;
+			op[(gv + k) * 3 + 1] = y;
+			op[(gv + k) * 3 + 2] = z;
+			op[(gv + j) * 3]     = ix;
+			op[(gv + j) * 3 + 1] = iy;
+			op[(gv + j) * 3 + 2] = iz;
+			ot[(gv + k) * 2]     = it[s * 2];
+			ot[(gv + k) * 2 + 1] = it[s * 2 + 1];
+			ot[(gv + j) * 2]     = it[s * 2];
+			ot[(gv + j) * 2 + 1] = it[s * 2 + 1];
+			for (i32 a = 0; a < 3; ++a) {
+				on[(gv + k) * 3 + a] = inn[s * 3 + a];
+				on[(gv + j) * 3 + a] = -inn[s * 3 + a];
+			}
+			i32 w                = gv + 6 + k * 4;
+			i32 lw               = lv + 6 + k * 4;
+			i32 s2               = (i32)ii[t * 3 + kn];
+			f32 x2               = ip[s2 * 3] - cx, y2 = ip[s2 * 3 + 1] - cy, z2 = ip[s2 * 3 + 2] - cz;
+			op[w * 3]            = x;
+			op[w * 3 + 1]        = y;
+			op[w * 3 + 2]        = z;
+			op[(w + 1) * 3]      = x2;
+			op[(w + 1) * 3 + 1]  = y2;
+			op[(w + 1) * 3 + 2]  = z2;
+			op[(w + 2) * 3]      = ix;
+			op[(w + 2) * 3 + 1]  = iy;
+			op[(w + 2) * 3 + 2]  = iz;
+			op[(w + 3) * 3]      = x2 - inn[s2 * 3] * th[s2];
+			op[(w + 3) * 3 + 1]  = y2 - inn[s2 * 3 + 1] * th[s2];
+			op[(w + 3) * 3 + 2]  = z2 - inn[s2 * 3 + 2] * th[s2];
+			f32 e1x              = op[(w + 2) * 3] - x, e1y = op[(w + 2) * 3 + 1] - y, e1z = op[(w + 2) * 3 + 2] - z;
+			f32 e2x              = x2 - x, e2y = y2 - y, e2z = z2 - z;
+			f32 nx               = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+			f32 nl               = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 0.000001f);
+			f32 eu               = it[s2 * 2] - it[s * 2];
+			f32 ev               = it[s2 * 2 + 1] - it[s * 2 + 1];
+			ot[w * 2]            = it[s * 2];
+			ot[w * 2 + 1]        = it[s * 2 + 1];
+			ot[(w + 1) * 2]      = it[s2 * 2];
+			ot[(w + 1) * 2 + 1]  = it[s2 * 2 + 1];
+			ot[(w + 2) * 2]      = it[s * 2] - ev * 0.5f;
+			ot[(w + 2) * 2 + 1]  = it[s * 2 + 1] + eu * 0.5f;
+			ot[(w + 3) * 2]      = it[s2 * 2] - ev * 0.5f;
+			ot[(w + 3) * 2 + 1]  = it[s2 * 2 + 1] + eu * 0.5f;
+			for (i32 q = 0; q < 4; ++q) {
+				on[(w + q) * 3]     = nx / nl;
+				on[(w + q) * 3 + 1] = ny / nl;
+				on[(w + q) * 3 + 2] = nz / nl;
+			}
+			i32 ib     = gi + 6 + k * 6;
+			oi[ib]     = (u32)lw;
+			oi[ib + 1] = (u32)(lw + 2);
+			oi[ib + 2] = (u32)(lw + 1);
+			oi[ib + 3] = (u32)(lw + 1);
+			oi[ib + 4] = (u32)(lw + 2);
+			oi[ib + 5] = (u32)(lw + 3);
+		}
+		oi[gi]     = (u32)lv;
+		oi[gi + 1] = (u32)(lv + 1);
+		oi[gi + 2] = (u32)(lv + 2);
+		oi[gi + 3] = (u32)(lv + 3);
+		oi[gi + 4] = (u32)(lv + 5);
+		oi[gi + 5] = (u32)(lv + 4);
+	}
+	free(counts);
+	free(vc);
+	free(ic);
+	ops_geo_free(in);
+
+	*out_pos    = op;
+	*out_nor    = on;
+	*out_tex    = ot;
+	*out_ind    = oi;
+	*out_vstart = vs;
+	*out_istart = is;
+	return true;
+}
+
+void mesh_fracture_chunk_world_mat(mesh_fracture_t *fr, const f32 *frm, i32 p, i32 frame, bool any_released, mat4_t *out_mat, bool *out_hidden) {
+	const f32 *r      = frm + p * FRACTURE_PS;
+	bool       solid  = fr->mode == FRACTURE_MODE_SOLID && fr->cpos != NULL;
+	bool       hidden = solid && p >= fr->np_main && r[7] < 0.5f;
+	*out_hidden       = hidden;
+	if (hidden) {
+		*out_mat = (mat4_t){.m = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, r[0], r[1], r[2], 1.0f}};
+		return;
+	}
+	f32 sh = (solid && p >= fr->np_main) ? 1.0f : ((frame < fr->start && !any_released) ? 1.0f : fr->shrink);
+	f32 jx = 0.0f, jy = 0.0f, jz = 0.0f;
+	if ((!solid || p < fr->np_main) && r[7] < 0.5f) {
+		f32 pre = fr->t0[p] - frame;
+		f32 win = solid ? 10.0f : 8.0f;
+		if (pre > 0.0f && pre < win) {
+			f32 amp = (solid ? 0.004f : 0.006f) * (1.0f - pre / win);
+			jx      = (fracture_rnd(fr, p * 1.3f + frame * 0.71f) - 0.5f) * amp;
+			jy      = (fracture_rnd(fr, p * 2.9f + frame * 0.37f) - 0.5f) * amp;
+			jz      = (fracture_rnd(fr, p * 3.7f + frame * 0.53f) - 0.5f) * amp;
+		}
+	}
+	f32 qx = r[3], qy = r[4], qz = r[5], qw = r[6];
+	f32 r00 = 1.0f - 2.0f * (qy * qy + qz * qz), r01 = 2.0f * (qx * qy - qw * qz), r02 = 2.0f * (qx * qz + qw * qy);
+	f32 r10 = 2.0f * (qx * qy + qw * qz), r11 = 1.0f - 2.0f * (qx * qx + qz * qz), r12 = 2.0f * (qy * qz - qw * qx);
+	f32 r20 = 2.0f * (qx * qz - qw * qy), r21 = 2.0f * (qy * qz + qw * qx), r22 = 1.0f - 2.0f * (qx * qx + qy * qy);
+
+	out_mat->m[0]  = r00 * sh;
+	out_mat->m[1]  = r10 * sh;
+	out_mat->m[2]  = r20 * sh;
+	out_mat->m[3]  = 0.0f;
+	out_mat->m[4]  = r01 * sh;
+	out_mat->m[5]  = r11 * sh;
+	out_mat->m[6]  = r21 * sh;
+	out_mat->m[7]  = 0.0f;
+	out_mat->m[8]  = r02 * sh;
+	out_mat->m[9]  = r12 * sh;
+	out_mat->m[10] = r22 * sh;
+	out_mat->m[11] = 0.0f;
+	out_mat->m[12] = r[0] + jx;
+	out_mat->m[13] = r[1] + jy;
+	out_mat->m[14] = r[2] + jz;
+	out_mat->m[15] = 1.0f;
+}
+
 void mesh_fracture_node_init() {
 	ui_node_t *n = nodes_mesh_def(nodes_mesh_modifier, _tr("Fracture"), "MESH_FRACTURE", 0xff4982a0, "MESH");
 	nodes_mesh_def_mesh(n);

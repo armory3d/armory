@@ -1,6 +1,7 @@
 
 #include "global.h"
 
+#include "io/export_abc.c"
 #include "io/export_arm.c"
 #include "io/export_exr.c"
 #include "io/export_mesh.c"

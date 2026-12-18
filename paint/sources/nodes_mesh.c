@@ -1460,6 +1460,26 @@ static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth) {
 	nodes_mesh_update(o, false);
 }
 
+ui_node_t *nodes_mesh_output_fracture_node(mesh_object_t *o) {
+	mesh_nodes_t *slot = nodes_mesh_get(o, false);
+	if (slot == NULL || slot->canvas == NULL) {
+		return NULL;
+	}
+	ui_node_t *output = NULL;
+	for (i32 i = 0; i < slot->canvas->nodes->length; ++i) {
+		ui_node_t *n = slot->canvas->nodes->buffer[i];
+		if (string_equals(n->type, "MESH_OUTPUT")) {
+			output = n;
+			break;
+		}
+	}
+	if (output == NULL) {
+		return NULL;
+	}
+	ui_node_t *from = nodes_mesh_linked_node(slot->canvas, output, 0);
+	return (from != NULL && string_equals(from->type, "MESH_FRACTURE")) ? from : NULL;
+}
+
 // Rebuilds meshes whose scripts read the timeline frame
 void nodes_mesh_frame_changed() {
 	if (nodes_mesh_slots == NULL) {

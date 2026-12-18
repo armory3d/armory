@@ -777,6 +777,10 @@ i32 tab_timeline_get_frame_rate() {
 	return tab_timeline_frame_rate;
 }
 
+i32 tab_timeline_get_max_frames() {
+	return tab_timeline_max_frames;
+}
+
 void tab_timeline_clip_play(mesh_object_t *mesh, i32 start, i32 end) {
 	tab_timeline_instance_t *instance = tab_timeline_instance_of(mesh);
 	instance->clip_range              = true;
@@ -1719,6 +1723,24 @@ void tab_timeline_resume() {
 void tab_timeline_pause() {
 	tab_timeline_playing = false;
 	tab_timeline_set_frame(tab_timeline_selected_frame);
+}
+
+void tab_timeline_eval_frame(i32 frame, bool run_scripts) {
+	frame                       = (i32)math_min(math_max(frame, 0), tab_timeline_max_frames - 1);
+	tab_timeline_selected_frame = frame;
+	tab_timeline_last_frame     = frame;
+	tab_timeline_pending_from   = -1;
+	tab_timeline_pending_to     = -1;
+	if (tab_timeline_mesh_keyframes != NULL) {
+		tab_timeline_load_mesh_keyframes((f32)frame, false, (f64)frame);
+	}
+	if (run_scripts) {
+		tab_timeline_run_frame_scripts(frame);
+	}
+	tab_timeline_reskin((f64)frame);
+	sim_world_update();
+	nodes_mesh_frame_changed();
+	nodes_mesh_refresh();
 }
 
 void tab_timeline_set_frame(i32 frame) {
