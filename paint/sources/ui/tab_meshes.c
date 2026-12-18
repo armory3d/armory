@@ -1245,6 +1245,12 @@ void tab_meshes_draw_context_menu() {
 }
 
 void tab_meshes_draw_edit() {
+	if (ui_menu_button(tr("Import"), "", ICON_IMPORT)) {
+		project_import_mesh(true, NULL);
+	}
+
+	ui_menu_separator();
+
 	if (ui_menu_button(tr("UV Unwrap"), "", ICON_NONE)) {
 		project_unwrap_mesh_box(NULL);
 	}
@@ -1274,6 +1280,16 @@ void tab_meshes_draw_edit() {
 
 	if (ui_menu_button(tr("Invert Selection"), "", ICON_NONE)) {
 		tab_meshes_select_invert();
+	}
+
+	ui_menu_separator();
+	tab_layers_draw_resolution();
+
+	g_ui->changed = false;
+	ui_check(&tab_meshes_search_show, tr("Search"), "");
+	if (g_ui->changed) {
+		ui_menu_keep_open = true;
+		ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	}
 }
 
@@ -1782,12 +1798,12 @@ void tab_meshes_draw(i32 *htab) {
 		if (ui_icon_button(tr("New"), ICON_PLUS, UI_ALIGN_CENTER)) {
 			ui_menu_draw(&tab_meshes_draw_new, -1, -1);
 		}
-		if (ui_icon_button(tr("Import"), ICON_IMPORT, UI_ALIGN_CENTER)) {
-			project_import_mesh(true, NULL);
+		if (ui_button(tr("Nodes"), UI_ALIGN_CENTER, "")) {
+			ui_base_show_mesh_nodes();
 		}
-		if (g_ui->is_hovered)
-			ui_tooltip(tr("Import mesh file"));
-
+		else if (g_ui->is_hovered) {
+			ui_tooltip(string_tmp("%s (%s)", tr("Show Node Editor"), (char *)any_map_get(g_keymap, "toggle_node_editor")));
+		}
 		if (ui_icon_button(tr("Edit"), ICON_EDIT, UI_ALIGN_CENTER)) {
 			ui_menu_draw(&tab_meshes_draw_edit, -1, -1);
 		}

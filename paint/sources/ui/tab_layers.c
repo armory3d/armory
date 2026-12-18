@@ -1132,13 +1132,7 @@ static void tab_layers_scroll_to_layer(slot_layer_t *l, bool compact) {
 	}
 }
 
-void tab_layers_draw_edit() {
-	if (ui_menu_button(tr("Atlases"), "", ICON_LAYERS)) {
-		box_export_tab = 2;
-		box_export_show_textures();
-	}
-	ui_menu_separator();
-
+void tab_layers_draw_resolution() {
 	ui_menu_align();
 	string_array_t *ar = any_array_create_from_raw(
 	    (void *[]){
@@ -1178,6 +1172,16 @@ void tab_layers_draw_edit() {
 			res_was_changed = true;
 		}
 	}
+}
+
+void tab_layers_draw_edit() {
+	if (ui_menu_button(tr("Atlases"), "", ICON_LAYERS)) {
+		box_export_tab = 2;
+		box_export_show_textures();
+	}
+	ui_menu_separator();
+
+	tab_layers_draw_resolution();
 
 #if defined(IRON_ANDROID) || defined(IRON_IOS)
 // let bits_items: string[] = ["8"];

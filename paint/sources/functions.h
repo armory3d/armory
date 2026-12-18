@@ -1441,6 +1441,7 @@ i32                    ops_physics_get_shape(object_t *o);
 f32                    ops_physics_get_mass(object_t *o);
 void                   ops_physics_apply_stage(stage_t *stage);
 void                   tab_layers_apply_filter(i32 filter);
+void                   tab_layers_draw_resolution();
 void                   tab_layers_draw(i32 *htab);
 void                   tab_layers_remap_layer_pointers(ui_node_t_array_t *nodes, i32_imap_t *pointer_map);
 void                   tab_layers_remap_all_layer_pointers(slot_layer_t_array_t *old_layers);
