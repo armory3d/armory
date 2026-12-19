@@ -48,6 +48,7 @@ typedef struct {
 	float    grav[4];
 	float    params[4];
 	float    params2[4];
+	float    params3[4];
 	float    scalp0[4];
 	float    world0[4];
 	float    ocean0[4];
@@ -159,6 +160,7 @@ physics_hair_t *physics_hair_create(int strand_count, int verts_per_strand) {
 	h->friction         = 0.4f;
 	h->thickness        = 0.01f;
 	h->volume           = 0.25f;
+	h->adhesion         = 0.5f;
 	h->drag             = 3.0f;
 	h->mass             = 0.002f;
 	h->max_len          = 0.1f;
@@ -1202,6 +1204,7 @@ static bool hair_prepare_frame(physics_hair_t *h, float dt, physics_sim_t *grid,
 	    .grav    = {grav.x, grav.y, grav.z, sdt},
 	    .params  = {h->stiffness, h->damping, h->friction, h->thickness},
 	    .params2 = {h->volume, h->sim_time, h->mass, h->drag},
+	    .params3 = {h->adhesion, 0.0f, 0.0f, 0.0f},
 	    .scalp0  = {h->scalp_min[0], h->scalp_min[1], h->scalp_min[2], h->scalp_inv_cell},
 	    .world0  = {h->world_min[0], h->world_min[1], h->world_min[2], h->world_inv_cell},
 	    .ocean0  = {ocean0[0], ocean0[1], ocean0[2], ocean0[3]},
@@ -1298,6 +1301,7 @@ void physics_hair_settle(physics_hair_t *h, float dt, int max_frames) {
 		h->has_scalp_prev = orig_has_prev;
 		return;
 	}
+	k.params3[0] = 0.0f;
 	hair_gpu_t *g          = h->gpu;
 	int         segs       = h->verts_per_strand;
 	int         free_verts = h->strand_count * (segs - 1);

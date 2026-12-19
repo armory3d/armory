@@ -264,6 +264,7 @@ typedef struct physics_hair {
 	float friction;
 	float thickness;
 	float volume;
+	float adhesion;
 	float drag;
 	float mass; // Per particle mass for two-way impulse feedback
 	float sim_time;

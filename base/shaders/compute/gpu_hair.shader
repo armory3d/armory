@@ -7,6 +7,7 @@ cbuffer constant_buffer {
 	float4 grav;    // gx, gy, gz, sdt
 	float4 params;  // stiffness, damping, friction, thickness
 	float4 params2; // volume, sim_time, particle_mass, drag
+	float4 params3; // adhesion, pad, pad, pad
 	float4 scalp0;  // scalp_min.xyz, scalp_inv_cell
 	float4 world0;  // world_min.xyz, world_inv_cell
 	float4 ocean0;  // ocean_min_x, ocean_min_y, ocean_inv_sx, ocean_inv_sy
@@ -77,6 +78,13 @@ float3 qrot(float4 q, float3 v) {
 
 float3 qrot_inv(float4 q, float3 v) {
 	return qrot(float4(-q.x, -q.y, -q.z, q.w), v);
+}
+
+float4 qmul(float4 a, float4 b) {
+	return float4(a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+	              a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+	              a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+	              a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
 }
 
 float4 qnlerp(float4 a, float4 b, float t) {
@@ -431,6 +439,7 @@ void k_step(int s) {
 	float sim_time  = constant_buffer.params2.y;
 	float pmass     = constant_buffer.params2.z;
 	float drag      = constant_buffer.params2.w;
+	float adhesion  = constant_buffer.params3.x;
 
 	uint pos_off  = slot(S_POS);
 	uint prev_off = slot(S_PREV);
@@ -446,15 +455,52 @@ void k_step(int s) {
 	float4 prev_rquat = float4(ld(root_off, ro + 8), ld(root_off, ro + 9), ld(root_off, ro + 10), ld(root_off, ro + 11));
 	float4 curr_rquat = float4(ld(root_off, ro + 12), ld(root_off, ro + 13), ld(root_off, ro + 14), ld(root_off, ro + 15));
 
-	float  alpha = float(sub_idx + 1) / float(max(substeps, 1));
-	float3 rpos  = lerp(prev_rpos, curr_rpos, alpha);
-	float4 rquat = qnlerp(prev_rquat, curr_rquat, alpha);
-	float3 rvel  = (curr_rpos - prev_rpos) / frame_dt;
+	float  inv_sub  = 1.0 / float(max(substeps, 1));
+	float  alpha0   = float(sub_idx) * inv_sub;
+	float  alpha    = float(sub_idx + 1) * inv_sub;
+	float3 rpos0    = lerp(prev_rpos, curr_rpos, alpha0);
+	float3 rpos     = lerp(prev_rpos, curr_rpos, alpha);
+	float4 rquat0   = qnlerp(prev_rquat, curr_rquat, alpha0);
+	float4 rquat    = qnlerp(prev_rquat, curr_rquat, alpha);
+	float3 rvel     = (curr_rpos - prev_rpos) / frame_dt;
+	float  r_move2  = dot(curr_rpos - prev_rpos, curr_rpos - prev_rpos);
+	float  q_move   = 1.0 - abs(dot(prev_rquat, curr_rquat));
+	bool   head_mov = r_move2 > 0.0000000001 || q_move > 0.0000001;
+	float4 dq       = float4(0.0, 0.0, 0.0, 1.0);
+	float4 dq_inv   = float4(0.0, 0.0, 0.0, 1.0);
+	if (head_mov) {
+		dq        = qmul(rquat, float4(-rquat0.x, -rquat0.y, -rquat0.z, rquat0.w));
+		float dql = length(dq);
+		if (dql > 0.000001) {
+			dq = dq / dql;
+		}
+		else {
+			dq = float4(0.0, 0.0, 0.0, 1.0);
+		}
+		if (dq.w < 0.0) {
+			dq = -dq;
+		}
+		dq_inv = float4(-dq.x, -dq.y, -dq.z, dq.w);
+	}
 
 	int base = s * segs;
 	st3(prev_off, base, ld3(pos_off, base));
 	st3(pos_off, base, rpos);
 	st3(vel_off, base, rvel);
+
+	uint  bod_off         = slot(S_BODIES);
+	uint  ssdf_off        = slot(S_SCALP_SDF);
+	uint  wsdf_off        = slot(S_WORLD_SDF);
+	int   sres            = int(constant_buffer.sdims.x);
+	int   wres            = int(constant_buffer.sdims.y);
+	bool  has_ssdf        = constant_buffer.flags.y != uint(0);
+	bool  has_wsdf        = constant_buffer.flags.z != uint(0);
+	float keep            = 1.0 - clamp((damping * 8.0 + 0.4) * sdt, 0.0, 0.95);
+	float inv_scale_bound = sqrt(dot(constant_buffer.sinv0.xyz, constant_buffer.sinv0.xyz) +
+	                             dot(constant_buffer.sinv1.xyz, constant_buffer.sinv1.xyz) +
+	                             dot(constant_buffer.sinv2.xyz, constant_buffer.sinv2.xyz));
+	float scalp_cell_w    = 1.7320508 / max(constant_buffer.scalp0.w * inv_scale_bound, 0.0001);
+	float adh_r           = max(thickness * 6.0, scalp_cell_w * 4.0);
 
 	// 1. Predict free vertices (j = 1 .. segs - 1)
 	float3 gvec    = constant_buffer.grav.xyz;
@@ -465,10 +511,35 @@ void k_step(int s) {
 	float  hinv    = constant_buffer.hgrid0.w;
 
 	for (int j = 1; j < segs; j += 1) {
-		int    vi = base + j;
-		float3 p  = ld3(pos_off, vi);
-		float3 v  = ld3(vel_off, vi);
-		st3(prev_off, vi, p);
+		int    vi      = base + j;
+		float3 p       = ld3(pos_off, vi);
+		float3 v       = ld3(vel_off, vi);
+		float  c       = 0.0;
+		float3 carry   = float3(0.0, 0.0, 0.0);
+		float3 p_start = p;
+		if (head_mov && adhesion > 0.0001) {
+			float t_str  = float(j) / float(max(segs - 1, 1));
+			float root_w = 1.0 - t_str;
+			float zone   = root_w * root_w;
+			if (has_ssdf) {
+				float4 sd0 = sample_scalp_sdf_w(ssdf_off, sres, p, thickness + adh_r, inv_scale_bound);
+				if (sd0.x < thickness + adh_r) {
+					float prox = clamp(1.0 - max(sd0.x - thickness, 0.0) / adh_r, 0.0, 1.0);
+					prox       = prox * prox * (3.0 - 2.0 * prox);
+					zone       = max(zone, prox);
+				}
+			}
+			float c_tip  = adhesion * adhesion;
+			float c_head = 1.0 - (1.0 - adhesion) * (1.0 - adhesion);
+			c            = clamp(lerp(c_tip, c_head, zone), 0.0, 1.0);
+			float3 p_rig = rpos + qrot(dq, p - rpos0);
+			carry        = (p_rig - p) * c;
+			p_start      = p + carry;
+			float4 dq_c  = qnlerp(float4(0.0, 0.0, 0.0, 1.0), dq, c);
+			v            = qrot(dq_c, v);
+		}
+		st3(prev_off, vi, p_start);
+		float3 v_world = v + carry / sdt;
 
 		float3 acc  = gvec;
 		float3 wsum = float3(0.0, 0.0, 0.0);
@@ -482,7 +553,7 @@ void k_step(int s) {
 				wsum = wsum + fdir * fstr;
 			}
 			else {
-				float3 d  = fpos - p;
+				float3 d  = fpos - p_start;
 				float  d2 = dot(d, d);
 				acc       = acc + d * (fstr / (max(d2, 0.25) * sqrt(d2 + 0.000000000001)));
 			}
@@ -490,7 +561,7 @@ void k_step(int s) {
 
 		float wlen = length(wsum);
 		if (wlen > 0.0001) {
-			acc = acc + ((wsum + wind_gust(p, sim_time) * wlen) - v) * drag;
+			acc = acc + ((wsum + wind_gust(p_start, sim_time) * wlen) - v_world) * drag;
 		}
 		else if (drag > 0.0) {
 			acc = acc - v * (drag * 0.15);
@@ -502,16 +573,16 @@ void k_step(int s) {
 			float wet = ld(ext_off, eo + 3);
 			if (wet > 0.0001) {
 				float3 eu = float3(ld(ext_off, eo + 0), ld(ext_off, eo + 1), ld(ext_off, eo + 2));
-				v         = v + (eu - v) * (min(8.0 * sdt, 1.0) * min(wet, 1.0));
+				v         = v + (eu - (v + carry / sdt)) * (min(8.0 * sdt, 1.0) * min(wet, 1.0));
 			}
 		}
 
 		if (has_ocean) {
-			float4 od    = sample_ocean(p.xy);
-			float  depth = constant_buffer.ocean1.x + od.z - p.z;
+			float4 od    = sample_ocean(p_start.xy);
+			float  depth = constant_buffer.ocean1.x + od.z - p_start.z;
 			if (depth > 0.0) {
 				float sub = min(depth / max(thickness * 4.0, 0.05), 1.0);
-				v         = v + (float3(0.0, 0.0, od.w) - v) * (min(10.0 * sdt, 1.0) * sub);
+				v         = v + (float3(0.0, 0.0, od.w) - (v + carry / sdt)) * (min(10.0 * sdt, 1.0) * sub);
 				v.z       = v.z - gvec.z * sub * clamp(constant_buffer.ocean1.y * 0.45, 0.0, 1.2) * sdt;
 			}
 		}
@@ -541,23 +612,12 @@ void k_step(int s) {
 			}
 		}
 
-		st3(pos_off, vi, p + v * sdt);
-		// Reuse S_VEL during PBD iterations to track per-vertex (pen_acc, fric_used, 0) for Coulomb friction
-		st3(vel_off, vi, float3(0.0, 0.0, 0.0));
+		st3(pos_off, vi, p_start + v * sdt);
+		// Reuse S_VEL during PBD iterations to track per-vertex (pen_acc, fric_used, follow_c)
+		st3(vel_off, vi, float3(0.0, 0.0, c));
 	}
 
 	// 2. Shape stiffness + Symmetric Gauss-Seidel PBD + Collisions
-	uint  bod_off         = slot(S_BODIES);
-	uint  ssdf_off        = slot(S_SCALP_SDF);
-	uint  wsdf_off        = slot(S_WORLD_SDF);
-	int   sres            = int(constant_buffer.sdims.x);
-	int   wres            = int(constant_buffer.sdims.y);
-	bool  has_ssdf        = constant_buffer.flags.y != uint(0);
-	bool  has_wsdf        = constant_buffer.flags.z != uint(0);
-	float keep            = 1.0 - clamp((damping * 8.0 + 0.4) * sdt, 0.0, 0.95);
-	float inv_scale_bound = sqrt(dot(constant_buffer.sinv0.xyz, constant_buffer.sinv0.xyz) +
-	                             dot(constant_buffer.sinv1.xyz, constant_buffer.sinv1.xyz) +
-	                             dot(constant_buffer.sinv2.xyz, constant_buffer.sinv2.xyz));
 
 	// 2a. Conservative symmetric root shape stiffness + 2-hop PBD bending stiffness
 	if (stiff > 0.0) {
@@ -652,8 +712,8 @@ void k_step(int s) {
 				if (m_pen > 0.0) {
 					float3 fsa = ld3(vel_off, va);
 					float3 fsb = ld3(vel_off, vb);
-					st3(vel_off, va, float3(fsa.x + m_pen, fsa.y, 0.0));
-					st3(vel_off, vb, float3(fsb.x + m_pen, fsb.y, 0.0));
+					st3(vel_off, va, float3(fsa.x + m_pen, fsa.y, fsa.z));
+					st3(vel_off, vb, float3(fsb.x + m_pen, fsb.y, fsb.z));
 					st3(pos_off, va, pa);
 					st3(pos_off, vb, pb);
 				}
@@ -668,13 +728,22 @@ void k_step(int s) {
 			float3 fstate   = ld3(vel_off, vi);
 			float  pen_acc  = fstate.x;
 			float  fric_use = fstate.y;
-			float3 hit_n    = float3(0.0, 0.0, 0.0);
-			float3 hit_vel  = float3(0.0, 0.0, 0.0);
-			bool   in_cnt   = false;
-			float  min_d    = thickness;
+			float  c        = fstate.z;
+			float3 dp_scalp = float3(0.0, 0.0, 0.0);
+			if (head_mov) {
+				float3 p_rig_prev = rpos0 + qrot(dq_inv, p - rpos);
+				dp_scalp          = p - p_rig_prev;
+			}
+			float3 carry     = dp_scalp * c;
+			float3 v_carry   = carry / sdt;
+			float3 hit_n     = float3(0.0, 0.0, 0.0);
+			float3 hit_vel   = float3(0.0, 0.0, 0.0);
+			bool   in_cnt    = false;
+			bool   hit_scalp = false;
+			float  min_d     = thickness;
 			if (j == 1) { min_d = thickness * 0.35; }
 			float skin = 0.0;
-			if (is_last || pen_acc > 0.0) { skin = 0.002; }
+			if (is_last || pen_acc > 0.0 || (head_mov && adhesion > 0.0)) { skin = 0.002; }
 
 			if (has_ssdf) {
 				float4 sd = sample_scalp_sdf_w(ssdf_off, sres, p, min_d + skin, inv_scale_bound);
@@ -685,9 +754,10 @@ void k_step(int s) {
 						p         = p + nrm * pen;
 						pen_acc   = pen_acc + pen;
 					}
-					hit_n   = nrm;
-					hit_vel = rvel;
-					in_cnt  = true;
+					hit_n     = nrm;
+					hit_vel   = (dp_scalp - carry) / sdt;
+					in_cnt    = true;
+					hit_scalp = true;
 				}
 			}
 			if (has_wsdf) {
@@ -699,9 +769,10 @@ void k_step(int s) {
 						p         = p + nrm * pen;
 						pen_acc   = pen_acc + pen;
 					}
-					hit_n   = nrm;
-					hit_vel = float3(0.0, 0.0, 0.0);
-					in_cnt  = true;
+					hit_n     = nrm;
+					hit_vel   = -v_carry;
+					in_cnt    = true;
+					hit_scalp = false;
 				}
 			}
 			for (int b = 0; b < nbodies; b += 1) {
@@ -721,15 +792,16 @@ void k_step(int s) {
 					float3 arm  = p - bpos;
 					float3 cvel = bvel + cross(bang, arm);
 					hit_n       = b_n;
-					hit_vel     = cvel;
+					hit_vel     = cvel - v_carry;
 					in_cnt      = true;
+					hit_scalp   = false;
 					if (is_last) {
 						float bim   = ld(bod_off, bo + 7);
 						float bidxf = ld(bod_off, bo + 15);
 						int   bidx  = int(bidxf - 0.5);
 						if (bidxf >= 0.0) { bidx = int(bidxf + 0.5); }
 						if (bim > 0.0 && bidx >= 0) {
-							float3 pvel = (p_pre - orig) / sdt;
+							float3 pvel = (p_pre - orig + carry) / sdt;
 							float  vn   = dot(pvel - cvel, b_n);
 							if (vn < 0.0) {
 								accum_body_impulse(bidx, b_n * (pmass * max(vn, -10.0)), arm);
@@ -739,11 +811,15 @@ void k_step(int s) {
 				}
 			}
 
-			if (in_cnt && friction > 0.0 && pen_acc > 0.0) {
+			float eff_pen = pen_acc;
+			if (hit_scalp && head_mov && adhesion > 0.0) {
+				eff_pen = eff_pen + adhesion * 2.5 * length(dp_scalp);
+			}
+			if (in_cnt && friction > 0.0 && eff_pen > 0.0) {
 				float3 dp_rel  = (p - orig) - hit_vel * sdt;
 				float3 dp_tang = dp_rel - hit_n * dot(dp_rel, hit_n);
 				float  tlen    = length(dp_tang);
-				float  avail   = max(friction * pen_acc - fric_use, 0.0);
+				float  avail   = max(friction * eff_pen - fric_use, 0.0);
 				if (tlen > 0.0000001 && avail > 0.0) {
 					float3 fdp = dp_tang;
 					if (tlen <= avail) {
@@ -769,7 +845,7 @@ void k_step(int s) {
 				}
 				st3(prev_off, vi, p - dp_out);
 			}
-			st3(vel_off, vi, float3(pen_acc, fric_use, 0.0));
+			st3(vel_off, vi, float3(pen_acc, fric_use, c));
 			st3(pos_off, vi, p);
 		}
 	}
