@@ -680,6 +680,7 @@ void gpu_delete_shader(gpu_shader_t *shader) {
 
 #ifdef WITH_KONG
 void gpu_create_shaders_from_kong(char *kong, char **vs, char **fs, int *vs_size, int *fs_size);
+void gpu_create_compute_from_kong(const char *source, char **defines, int defines_count, int raytrace_max_objects, char **out, int *out_size);
 #endif
 
 gpu_shader_t *gpu_create_shader_from_source(char *source, int source_size, gpu_shader_type_t shader_type) {

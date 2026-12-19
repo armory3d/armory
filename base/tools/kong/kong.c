@@ -6260,3 +6260,71 @@ void gpu_create_shaders_from_kong(char *kong, char **vs, char **fs, int *vs_size
 
 	kong_error_jmp_active = false;
 }
+
+void gpu_create_compute_from_kong(const char *source, char **defines, int defines_count, int raytrace_max_objects, char **out, int *out_size) {
+	*out      = NULL;
+	*out_size = 0;
+
+	char *data = kong_preprocess(source, defines, defines_count);
+	kong_reset();
+
+	kong_error = false;
+#ifdef IRON_WASM
+#define KONG_COMP_CHECK_ERROR()                                     \
+	if (kong_error) {                                               \
+		free(data);                                                 \
+		console_info("Warning: Compute shader compilation failed"); \
+		return;                                                     \
+	}
+#else
+#define KONG_COMP_CHECK_ERROR()
+	if (setjmp(kong_error_jmp) != 0) {
+		kong_error_jmp_active = false;
+		free(data);
+		console_info("Warning: Compute shader compilation failed");
+		return;
+	}
+	kong_error_jmp_active = true;
+#endif
+
+	char  *from   = "";
+	tokens tokens = tokenize(from, data);
+	KONG_COMP_CHECK_ERROR();
+	parse(from, &tokens);
+	KONG_COMP_CHECK_ERROR();
+	resolve_types();
+	KONG_COMP_CHECK_ERROR();
+	allocate_globals();
+	KONG_COMP_CHECK_ERROR();
+	for (function_id i = 0; get_function(i) != NULL; ++i) {
+		compile_function_block(&get_function(i)->code, get_function(i)->block);
+	}
+	KONG_COMP_CHECK_ERROR();
+	analyze();
+	KONG_COMP_CHECK_ERROR();
+
+#if defined(__APPLE__)
+	char *code = metal_export_compute();
+	int   size = code != NULL ? (int)strlen(code) : 0;
+	*out       = code;
+	*out_size  = size;
+#elif defined(IRON_WASM)
+	transform(TRANSFORM_FLAG_ONE_COMPONENT_SWIZZLE);
+	char *code = wgsl_export_compute();
+	int   size = code != NULL ? (int)strlen(code) : 0;
+	*out       = code;
+	*out_size  = size;
+#else
+	transform(TRANSFORM_FLAG_ONE_COMPONENT_SWIZZLE | TRANSFORM_FLAG_BINARY_UNIFY_LENGTH);
+	int   size = 0;
+	char *code = spirv_export_compute(&size, raytrace_max_objects);
+	if (code != NULL && size > 0) {
+		*out = (char *)malloc(size);
+		memcpy(*out, code, size);
+		*out_size = size;
+	}
+#endif
+
+	free(data);
+	kong_error_jmp_active = false;
+}
