@@ -5,17 +5,21 @@
 #include "types.h"
 #include <iron.h>
 
-char *manifest_title           = MANIFEST_TITLE;
-char *manifest_version         = "1.2alpha";
+char *manifest_title = MANIFEST_TITLE;
+#ifdef IS_EDITOR
+char *manifest_version = "0.2alpha";
+#else
+char *manifest_version = "1.2alpha";
+#endif
 char *manifest_version_project = "24";
 char *manifest_version_config  = "6";
 char *manifest_url             = "https://armorpaint.org";
 char *manifest_url_android     = "https://play.google.com/store/apps/details?id=org.armorpaint";
 char *manifest_url_ios         = "https://apps.apple.com/app/armorpaint/id1533967534";
 
-context_t   *g_context;
-project_t   *g_project;
-config_t    *g_config;
+context_t *g_context;
+project_t *g_project;
+config_t  *g_config;
 void (*config_on_create_default)(config_t *) = NULL;
 any_map_t   *g_keymap;
 ui_t        *g_ui;
@@ -248,20 +252,20 @@ bool                      parser_material_sample_keep_aspect = false; // Adjust 
 #ifdef WITH_MIPMAPS
 bool parser_material_straight_cutouts = false;
 #endif
-char                 *parser_material_sample_uv_scale       = "1.0";
-bool                  parser_material_transform_color_space = true;
-bool                  parser_material_blur_passthrough      = false;
-bool                  parser_material_warp_passthrough      = false;
-bool                  parser_material_terrain_passthrough   = false;
-bool                  parser_material_atlas_uv              = false; // tex_coord_atlas holds the udim atlas uv
-ui_node_canvas_t     *parser_material_start_group           = NULL;
-ui_node_t_array_t    *parser_material_start_parents         = NULL;
-ui_node_t            *parser_material_start_node            = NULL;
-char                 *parser_material_out_normaltan; // Raw tangent space normal parsed from normal map
-any_map_t            *parser_material_script_links     = NULL;
-bool                  project_scripts_trusted          = true;
-bool                  import_arm_keep_script_trust     = false;
-bool                  parser_material_is_frag          = true;
+char              *parser_material_sample_uv_scale       = "1.0";
+bool               parser_material_transform_color_space = true;
+bool               parser_material_blur_passthrough      = false;
+bool               parser_material_warp_passthrough      = false;
+bool               parser_material_terrain_passthrough   = false;
+bool               parser_material_atlas_uv              = false; // tex_coord_atlas holds the udim atlas uv
+ui_node_canvas_t  *parser_material_start_group           = NULL;
+ui_node_t_array_t *parser_material_start_parents         = NULL;
+ui_node_t         *parser_material_start_node            = NULL;
+char              *parser_material_out_normaltan; // Raw tangent space normal parsed from normal map
+any_map_t         *parser_material_script_links = NULL;
+bool               project_scripts_trusted      = true;
+bool               import_arm_keep_script_trust = false;
+bool               parser_material_is_frag      = true;
 #ifdef IS_PLAYER
 bool args_player = true;
 #else
@@ -377,10 +381,10 @@ slot_layer_t   *render_path_paint_live_layer        = NULL;
 i32             render_path_paint_live_layer_drawn  = 0;
 bool            render_path_paint_live_layer_locked = false;
 bool            render_path_paint_push_undo_last;
-bool            render_path_paint_baking       = false;
-bool            render_path_paint_fill_pick    = false;
-bool            render_gizmo_rect_undo_pushed  = false;
-bool            ui_box_show                 = false;
+bool            render_path_paint_baking      = false;
+bool            render_path_paint_fill_pick   = false;
+bool            render_gizmo_rect_undo_pushed = false;
+bool            ui_box_show                   = false;
 ui_window_t    *ui_box_hwnd;
 bool            ui_box_click_to_hide  = true;
 i32             ui_box_modalw         = 400;
