@@ -1145,6 +1145,8 @@ void base_update_tools() {
 	if (ui_toolbar_handle != NULL) {
 		ui_toolbar_handle->redraws = 2;
 	}
+	tab_timeline_sync();
+	ui_dock_redraw(TAB_AREA_STATUS);
 
 	if (g_config->tools == TOOLS_OBJECT) {
 		context_select_tool(TOOL_TYPE_CURSOR);

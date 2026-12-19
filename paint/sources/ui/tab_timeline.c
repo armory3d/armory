@@ -1565,6 +1565,9 @@ void tab_timeline_sync() {
 	tab_timeline_sync_mesh_rows(tab_timeline_mesh_keyframes);
 
 	i32 row_count = tab_timeline_row_count();
+	if (g_config->tools == TOOLS_OBJECT && tab_timeline_selected_row < g_project->_->layers->length) {
+		tab_timeline_selected_row = g_project->_->layers->length;
+	}
 	if (tab_timeline_selected_row >= row_count) {
 		tab_timeline_selected_row = row_count > 0 ? row_count - 1 : 0;
 	}
@@ -2285,29 +2288,31 @@ void tab_timeline_stage_edit_box_draw() {
 	}
 	array_delete(objects);
 
-	ui_text(tr("Layers"), UI_ALIGN_LEFT, 0x00000000);
+	if (g_config->tools != TOOLS_OBJECT) {
+		ui_text(tr("Layers"), UI_ALIGN_LEFT, 0x00000000);
 
-	any_array_t *layers = array_slice((any_array_t *)g_project->_->layers, 0, g_project->_->layers->length);
-	array_sort(layers, &tab_timeline_sort_layers);
-	for (i32 i = 0; i < layers->length; ++i) {
-		slot_layer_t *l = layers->buffer[i];
-		if (string_index_of(to_lower_case(l->name), search) < 0) {
-			continue;
-		}
-		i32  idx      = string_array_index_of(s->layers, l->name);
-		bool in_stage = idx >= 0;
-		ui_check(&in_stage, l->name, "");
-		if (ui_item_changed()) {
-			if (in_stage) {
-				string_array_push(s->layers, l->name);
+		any_array_t *layers = array_slice((any_array_t *)g_project->_->layers, 0, g_project->_->layers->length);
+		array_sort(layers, &tab_timeline_sort_layers);
+		for (i32 i = 0; i < layers->length; ++i) {
+			slot_layer_t *l = layers->buffer[i];
+			if (string_index_of(to_lower_case(l->name), search) < 0) {
+				continue;
 			}
-			else {
-				array_splice(s->layers, idx, 1);
+			i32  idx      = string_array_index_of(s->layers, l->name);
+			bool in_stage = idx >= 0;
+			ui_check(&in_stage, l->name, "");
+			if (ui_item_changed()) {
+				if (in_stage) {
+					string_array_push(s->layers, l->name);
+				}
+				else {
+					array_splice(s->layers, idx, 1);
+				}
+				ui_dock_redraw(TAB_AREA_SIDEBAR0);
 			}
-			ui_dock_redraw(TAB_AREA_SIDEBAR0);
 		}
+		array_delete(layers);
 	}
-	array_delete(layers);
 	ui_end_element();
 
 	if (ui_icon_button(tr("OK"), ICON_CHECK, UI_ALIGN_CENTER) || g_ui->is_return_down) {
@@ -2360,6 +2365,18 @@ static bool tab_timeline_button(i32 id, bool hover) {
 		tab_timeline_pressed_id = id;
 	}
 	return hover && g_ui->input_released && tab_timeline_pressed_id == id;
+}
+
+static void tab_timeline_draw_faded_cells(i32 from, i32 to, f32 start_x, f32 row_y, f32 frame_w, i32 strip_h, u32 base_col, u32 bright_col) {
+	for (i32 i = from; i < to; i++) {
+		f32 x = start_x + (i - tab_timeline_scroll) * frame_w;
+		if (x < start_x) {
+			continue;
+		}
+		draw_set_color((i % 5 == 0) ? bright_col : base_col);
+		ui_fade_color(0.35f);
+		draw_filled_rect(x, row_y, frame_w - 1, strip_h - 1);
+	}
 }
 
 void tab_timeline_draw(i32 *htab) {
@@ -2474,10 +2491,12 @@ void tab_timeline_draw(i32 *htab) {
 			draw_string(label, lx + (frame_w - label_w) / 2.0f, start_y);
 		}
 
-		u32 base_col   = g_theme->BUTTON_COL;
-		u32 bright_col = base_col + 0x00101010;
-		u32 sel_col    = g_theme->HIGHLIGHT_COL;
-		i32 row_count  = g_project->_->layers->length;
+		u32 base_col        = g_theme->BUTTON_COL;
+		u32 bright_col      = base_col + 0x00101010;
+		u32 sel_col         = g_theme->HIGHLIGHT_COL;
+		i32 row_count       = g_project->_->layers->length;
+		i32 col_end         = tab_timeline_scroll + visible + 1;
+		i32 empty_col_start = tab_timeline_scroll > tab_timeline_max_frames ? tab_timeline_scroll : tab_timeline_max_frames;
 
 		stage_t *stage = tab_stages_get_stage();
 
@@ -2486,7 +2505,7 @@ void tab_timeline_draw(i32 *htab) {
 		f32            eye_size  = 18.0f * UI_SCALE();
 
 		i32 vis_row = 0;
-		for (i32 ri = 0; ri < row_count; ri++) {
+		for (i32 ri = 0; g_config->tools != TOOLS_OBJECT && ri < row_count; ri++) {
 			slot_layer_t *layer = g_project->_->layers->buffer[ri];
 			if (stage != NULL && string_array_index_of(stage->layers, layer->name) < 0) {
 				continue;
@@ -2555,6 +2574,7 @@ void tab_timeline_draw(i32 *htab) {
 					ui_menu_draw(&tab_timeline_draw_frame_context_menu, -1, -1);
 				}
 			}
+			tab_timeline_draw_faded_cells(empty_col_start, col_end, start_x, row_y, frame_w, strip_h, base_col, bright_col);
 			vis_row++;
 		}
 
@@ -2652,6 +2672,7 @@ void tab_timeline_draw(i32 *htab) {
 					ui_menu_draw(&tab_timeline_draw_frame_context_menu, -1, -1);
 				}
 			}
+			tab_timeline_draw_faded_cells(empty_col_start, col_end, start_x, row_y, frame_w, strip_h, base_col, bright_col);
 			vis_row++;
 		}
 
@@ -2718,11 +2739,16 @@ void tab_timeline_draw(i32 *htab) {
 					ui_menu_draw(&tab_timeline_draw_frame_context_menu, -1, -1);
 				}
 			}
+			tab_timeline_draw_faded_cells(empty_col_start, col_end, start_x, row_y, frame_w, strip_h, base_col, bright_col);
 			vis_row++;
 		}
 
-		// Sticky horizontal scrollbar at bottom
 		f32 rows_end_y = start_y + font_h + 2 + vis_row * strip_h;
+		for (f32 row_y = rows_end_y; strip_h > 0 && row_y < scrollbar_y; row_y += strip_h) {
+			tab_timeline_draw_faded_cells(tab_timeline_scroll, col_end, start_x, row_y, frame_w, strip_h, base_col, bright_col);
+		}
+
+		// Sticky horizontal scrollbar at bottom
 		draw_scissor(0, clip_y, g_ui->_window_w, math_max(0, g_ui->_window_h - clip_y));
 		tab_timeline_clip_bottom = g_ui->_window_h;
 
