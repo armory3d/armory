@@ -581,7 +581,9 @@ void render_path_base_draw_meshes(shader_context_t *scon, bool own) {
 			mesh_object_render(mesh, s, _render_path_bind_params);
 		}
 	}
-	mesh_scatter_draw(scon, own);
+	if (!render_path_base_path_trace()) {
+		mesh_scatter_draw(scon, own);
+	}
 	render_path_end();
 }
 
