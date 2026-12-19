@@ -352,6 +352,7 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 	f32 volume   = fminf(fmaxf(nodes_mesh_value(node, 8), 0.0f), 1.0f);
 	f32 density  = fminf(fmaxf(nodes_mesh_value(node, 9), 0.0f), 1.0f);
 	i32 seed     = (i32)math_floor(nodes_mesh_value(node, 10));
+	f32 adhesion = node->inputs->length > 11 ? fminf(fmaxf(nodes_mesh_value(node, 11), 0.0f), 1.0f) : 0.5f;
 
 	count    = count < 1 ? 1 : (count > HAIR_MAX_STRANDS ? HAIR_MAX_STRANDS : count);
 	segments = segments < 2 ? 2 : (segments > HAIR_MAX_SEGMENTS ? HAIR_MAX_SEGMENTS : segments);
@@ -472,6 +473,7 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 	sim->friction         = 0.45f;
 	sim->thickness        = fmaxf(radius * ws * 1.5f, 0.008f);
 	sim->volume           = volume;
+	sim->adhesion         = adhesion;
 	sim->drag             = 3.0f;
 	sim->mass             = fmaxf(0.0005f, 0.25f / (f32)math_max(sim->total_verts, 1));
 	sim->scalp_world      = mw;
@@ -1207,5 +1209,6 @@ void mesh_hair_node_init() {
 	nodes_mesh_def_value(n, _tr("Volume"), 0.25, 0.0, 1.0, 100);
 	nodes_mesh_def_value(n, _tr("Density"), 1.0, 0.0, 1.0, 100);
 	nodes_mesh_def_value(n, _tr("Seed"), 1, 0, 1000, 1);
+	nodes_mesh_def_value(n, _tr("Adhesion"), 0.5, 0.0, 1.0, 100);
 	any_map_set(nodes_mesh_node_evals, "MESH_HAIR", mesh_hair_node_eval);
 }
