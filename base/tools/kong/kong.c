@@ -2566,7 +2566,7 @@ char *get_name(name_id id) {
 	return &names[id];
 }
 
-static statement statements_buffer[4096];
+static statement statements_buffer[8192];
 int              statement_index = 0;
 
 static statement *statement_allocate(void) {
@@ -2594,7 +2594,7 @@ static void statements_add(statements *statements, statement *statement) {
 	statements->size += 1;
 }
 
-static expression experessions_buffer[8192];
+static expression experessions_buffer[16384];
 int               expression_index = 0;
 
 static expression *expression_allocate(void) {
