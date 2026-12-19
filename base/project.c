@@ -180,6 +180,7 @@ project_t *main() {
 		add_define(project, "WITH_PHYSICS");
 		add_shader(project, "shaders/compute/gpu_sim.shader", "gpu_sim", graphics == GRAPHICS_WEBGPU ? "_QUEUE_AHEAD" : "");
 		add_shader(project, "shaders/compute/gpu_fracture.shader", "gpu_fracture", "");
+		add_shader(project, "shaders/compute/gpu_hair.shader", "gpu_hair", "");
 		add_shader(project, "shaders/compute/gpu_ocean.shader", "ocean_h0", "_H0");
 		add_shader(project, "shaders/compute/gpu_ocean.shader", "ocean_spectrum", "_SPECTRUM");
 		add_shader(project, "shaders/compute/gpu_ocean.shader", "ocean_fft", "_FFT");

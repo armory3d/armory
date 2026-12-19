@@ -1240,7 +1240,7 @@ static void sim_gpu_read_back(physics_sim_t *s) {
 			has_flame = true;
 		}
 	}
-	if (g->capacity > 0 || has_flame) {
+	if (g->capacity > 0 || has_flame || s->read_vel) {
 		for (int a = 0; a < 3; a++) {
 			sim_gpu_read_field(s, SIM_GPU_VEL + a, 0, s->vel[a], g->faces[a]);
 			if (g->capacity > 0) {

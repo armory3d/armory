@@ -2329,4 +2329,138 @@ int physics_collide_point(vec4_t *pos, float radius, physics_hit_t *out) {
 	return hit;
 }
 
+// Packs active spheres and boxes into 20-float rows for GPU solvers:
+// pos3, type(0=sphere,1=box), half3, inv_mass, quat4, vel3, bacc_idx, angvel3, pad
+int physics_collect_rigid_bodies(float *out_rows, void **out_bodies, int max_bodies) {
+	int count = 0;
+	for (int i = 0; i < sphere_count && count < max_bodies; i++) {
+		sphere_t *s = &spheres[i];
+		if (!s->active) {
+			continue;
+		}
+		float *r = &out_rows[count * 20];
+		memset(r, 0, sizeof(float) * 20);
+		r[0]  = s->position.x;
+		r[1]  = s->position.y;
+		r[2]  = s->position.z;
+		r[3]  = 0.0f;
+		r[4]  = s->radius;
+		r[5]  = s->radius;
+		r[6]  = s->radius;
+		r[7]  = s->mass > 0.0f ? 1.0f / s->mass : 0.0f;
+		r[11] = 1.0f;
+		r[12] = s->velocity.x;
+		r[13] = s->velocity.y;
+		r[14] = s->velocity.z;
+		r[15] = s->mass > 0.0f ? (float)count : -1.0f;
+		if (out_bodies != NULL) {
+			out_bodies[count] = s->mass > 0.0f ? (void *)(uintptr_t)(i | SPHERE_TAG) : NULL;
+		}
+		count++;
+	}
+	for (int i = 0; i < box_count && count < max_bodies; i++) {
+		box_t *b = &boxes[i];
+		if (!b->active) {
+			continue;
+		}
+		float *r = &out_rows[count * 20];
+		memset(r, 0, sizeof(float) * 20);
+		r[0]  = b->position.x;
+		r[1]  = b->position.y;
+		r[2]  = b->position.z;
+		r[3]  = 1.0f;
+		r[4]  = b->half.x;
+		r[5]  = b->half.y;
+		r[6]  = b->half.z;
+		r[7]  = b->mass > 0.0f ? 1.0f / b->mass : 0.0f;
+		r[8]  = b->rotation.x;
+		r[9]  = b->rotation.y;
+		r[10] = b->rotation.z;
+		r[11] = b->rotation.w;
+		r[12] = b->velocity.x;
+		r[13] = b->velocity.y;
+		r[14] = b->velocity.z;
+		r[15] = b->mass > 0.0f ? (float)count : -1.0f;
+		r[16] = b->angular.x;
+		r[17] = b->angular.y;
+		r[18] = b->angular.z;
+		if (out_bodies != NULL) {
+			out_bodies[count] = b->mass > 0.0f ? (void *)(uintptr_t)(i | BOX_TAG) : NULL;
+		}
+		count++;
+	}
+	return count;
+}
+
+// Packs active wind and attractor fields into 8-float rows: pos3, is_wind, dir3, strength
+int physics_collect_fields(float *out_rows, int max_fields) {
+	int count = 0;
+	for (int i = 0; i < field_count && count < max_fields; i++) {
+		if (!fields[i].active || fields[i].strength == 0.0f) {
+			continue;
+		}
+		float *r = &out_rows[count * 8];
+		r[0]     = fields[i].position.x;
+		r[1]     = fields[i].position.y;
+		r[2]     = fields[i].position.z;
+		r[3]     = fields[i].wind ? 1.0f : 0.0f;
+		r[4]     = fields[i].dir.x;
+		r[5]     = fields[i].dir.y;
+		r[6]     = fields[i].dir.z;
+		r[7]     = fields[i].strength;
+		count++;
+	}
+	return count;
+}
+
+int physics_has_static_surface(void *ignore_body) {
+	if (terrain.active) {
+		return 1;
+	}
+	int ignore_slot = (ignore_body != NULL && (((uintptr_t)ignore_body & MESH_TAG) != 0)) ? body_slot(ignore_body) : -1;
+	for (int m = 0; m < mesh_count; m++) {
+		if (m != ignore_slot && meshes[m].active && meshes[m].root != NULL) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static void foreach_bvh_tri(bvh_node_t *n, void (*cb)(const float a[3], const float b[3], const float c[3], void *ctx), void *ctx) {
+	if (n == NULL) {
+		return;
+	}
+	if (n->is_leaf) {
+		for (int i = 0; i < n->num_tris; i++) {
+			const triangle_t *t    = &n->triangles[i];
+			float             a[3] = {t->v0.x, t->v0.y, t->v0.z};
+			float             b[3] = {t->v1.x, t->v1.y, t->v1.z};
+			float             c[3] = {t->v2.x, t->v2.y, t->v2.z};
+			cb(a, b, c, ctx);
+		}
+	}
+	else {
+		foreach_bvh_tri(n->left, cb, ctx);
+		foreach_bvh_tri(n->right, cb, ctx);
+	}
+}
+
+void physics_foreach_static_tri(void *ignore_body, void (*cb)(const float a[3], const float b[3], const float c[3], void *ctx), void *ctx) {
+	if (cb == NULL) {
+		return;
+	}
+	int ignore_slot = (ignore_body != NULL && (((uintptr_t)ignore_body & MESH_TAG) != 0)) ? body_slot(ignore_body) : -1;
+	for (int m = 0; m < mesh_count; m++) {
+		if (m == ignore_slot || !meshes[m].active || meshes[m].root == NULL) {
+			continue;
+		}
+		foreach_bvh_tri(meshes[m].root, cb, ctx);
+	}
+}
+
+int physics_sample_terrain_z(float x, float y, float *out_z) {
+	vec4_t normal;
+	return terrain_sample(x, y, out_z, &normal);
+}
+
 #endif

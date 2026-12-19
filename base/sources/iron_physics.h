@@ -137,8 +137,9 @@ typedef struct physics_sim {
 	float    stiffness[256]; // Solids
 	unsigned seed;
 
-	void *gpu;    // Steps on the gpu, see the end of iron_physics_sim.c
-	int   failed; // The gpu has no room or no kernels for it, the sim does not step
+	void *gpu;      // Steps on the gpu, see the end of iron_physics_sim.c
+	int   failed;   // The gpu has no room or no kernels for it, the sim does not step
+	int   read_vel; // Read velocity field back even for pure smoke (for hair/cloth coupling)
 } physics_sim_t;
 
 physics_sim_t *physics_sim_create(int nx, int ny, int nz, float cell, float *min);
@@ -237,3 +238,71 @@ void             physics_set_ocean(physics_ocean_t *o);
 physics_ocean_t *physics_get_ocean(void);
 int              physics_collect_ocean_bodies(float *out_rows, int max_bodies);
 int              physics_static_depth(float x, float y, float base_z, float *out_depth);
+int              physics_collect_rigid_bodies(float *out_rows, void **out_bodies, int max_bodies);
+int              physics_collect_fields(float *out_rows, int max_fields);
+int              physics_has_static_surface(void *ignore_body);
+void             physics_foreach_static_tri(void *ignore_body, void (*cb)(const float a[3], const float b[3], const float c[3], void *ctx), void *ctx);
+int              physics_sample_terrain_z(float x, float y, float *out_z);
+
+// iron_physics_hair.c
+#define PHYSICS_HAIR_MAX_BODIES    512
+#define PHYSICS_HAIR_MAX_FIELDS    32
+#define PHYSICS_HAIR_SDF_RES       48
+#define PHYSICS_HAIR_WORLD_SDF_RES 36
+
+typedef struct physics_hair {
+	int    strand_count;
+	int    verts_per_strand; // segments + 1
+	int    total_verts;
+	float *pos;      // total_verts * 3: world positions (read back per frame)
+	float *vel;      // total_verts * 3: world velocities (for sim_grid obstacles)
+	float *rest_seg; // total_verts * 3: rest segment vector in root-local frame
+	float *roots;    // strand_count * 16: prev_pos3, seg_len, curr_pos3, frame_dt, prev_quat4, curr_quat4
+
+	float stiffness;
+	float damping;
+	float friction;
+	float thickness;
+	float volume;
+	float drag;
+	float mass; // Per particle mass for two-way impulse feedback
+	float sim_time;
+	float max_len;
+
+	// Local-space scalp SDF (built once from pre-hair input mesh)
+	float *scalp_sdf; // SDF_RES^3 * 4: dist, nx, ny, nz
+	float  scalp_min[3];
+	float  scalp_inv_cell;
+	int    has_scalp_sdf;
+	mat4_t scalp_inv_world;
+	mat4_t scalp_world;
+	mat4_t scalp_prev_world;
+	int    has_scalp_prev;
+	void  *ignore_body; // Skip self mesh collider if present on host object
+
+	// World-space static mesh/terrain SDF (rebuilt only when colliders change)
+	float *world_sdf;
+	float  world_min[3];
+	float  world_inv_cell;
+	int    has_world_sdf;
+	int    collider_version;
+
+	// Extra transient collision spheres per frame (e.g. fracture chunks)
+	float *extra_spheres; // count * 7: pos3, radius, vel3
+	int    extra_count;
+	int    extra_cap;
+
+	void *gpu;
+	int   failed;
+} physics_hair_t;
+
+physics_hair_t *physics_hair_create(int strand_count, int verts_per_strand);
+void            physics_hair_destroy(physics_hair_t *h);
+void            physics_hair_build_scalp_sdf(physics_hair_t *h, const float *pos, int vertex_count, const unsigned int *ind, int index_count);
+int             physics_hair_sample_scalp_sdf(const physics_hair_t *h, const float local_pos[3], float max_d, float out_dist_nor[4]);
+int             physics_hair_sample_world_sdf(const physics_hair_t *h, const float world_pos[3], float max_d, float out_dist_nor[4]);
+void            physics_hair_set_roots(physics_hair_t *h, const float *root_pos, const float *root_quat, float frame_dt, int reset);
+void            physics_hair_reset_extra_spheres(physics_hair_t *h);
+void            physics_hair_add_extra_sphere(physics_hair_t *h, vec4_t pos, float radius, vec4_t vel);
+void            physics_hair_step(physics_hair_t *h, float dt, struct physics_sim *grid);
+void            physics_hair_settle(physics_hair_t *h, float dt, int max_frames);

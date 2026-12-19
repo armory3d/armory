@@ -8,6 +8,7 @@
 #define _VOLUMES
 #define _FOG
 #define _DOF
+#define _HAIR
 #endif
 #define _ENV_SAMPLING
 // #define _FAST
@@ -22,6 +23,7 @@ cbuffer constant_buffer {
 	float4   params1; // volume geometries as a bit per geometry, volume count, their geometry indices 5 bits each | matid flag in bit 20, dof
 	float4   params2; // fog: linear rgb, density (0 = disabled)
 	float4   params3; // focus distance (0 = no focus), matid_mask, medium_mask, trans_mask
+	float4   params4; // hair_mask, 0, 0, 0
 };
 
 bvh     scene;
@@ -627,6 +629,38 @@ bool geom_in_mask(uint g, uint mask) {
 	}
 	return ((mask >> g) & uint(1)) != uint(0);
 }
+
+#ifdef _HAIR
+// Compact Chiang/Marschner Hair BSDF (R + TT + TRT) for the full path tracer
+float hair_Mp(float cos_ti, float cos_to, float sin_ti, float sin_to, float iv, float mn) {
+	float a = cos_ti * cos_to * iv;
+	return exp(a - sin_ti * sin_to * iv - iv) * rsqrt(1.0 + PI2 * a * a / (a + 0.5)) * mn;
+}
+
+float hair_sample_sin_ti(float cos_to, float sin_to, float v, float e2, float u1, float u2) {
+	float ct = 1.0 + v * log(lerp(e2, 1.0, max(u1, 0.00001)));
+	return clamp(-ct * sin_to + sqrt(max(0.0, 1.0 - ct * ct)) * cos(PI2 * u2) * cos_to, -0.9999, 0.9999);
+}
+
+float hair_tlog(float x, float inv_s, float norm) {
+	float e = exp(-abs(x) * inv_s);
+	return e * norm / ((1.0 + e) * (1.0 + e));
+}
+
+float hair_sample_tlog(float u, float s, float k) {
+	float a = k / (1.0 + k);
+	float c = clamp(lerp(a, 1.0 - a, u), 0.00001, 0.99999);
+	return clamp(-s * log(1.0 / c - 1.0), -PI, PI);
+}
+
+// Evaluates 3-lobe Marschner hair BSDF from longitudinal (st, ct) and azimuthal |phi| (xyz = f_cos, w = mixture pdf)
+float4 hair_eval_ang(float3 a_r, float3 a_tt, float3 a_trt, float3 w_p, float3 iv, float3 mn, float2 its, float2 tn, float4 cs0, float2 cs2, float st, float ct, float pa) {
+	float lr  = hair_Mp(ct, cs0.x, st, cs0.y, iv.x, mn.x) * (0.25 * cos(pa * 0.5));
+	float ltt = hair_Mp(ct, cs0.z, st, cs0.w, iv.y, mn.y) * hair_tlog(PI - pa, its.x, tn.x);
+	float ltr = hair_Mp(ct, cs2.x, st, cs2.y, iv.z, mn.z) * hair_tlog(pa, its.y, tn.y);
+	return float4(a_r * lr + a_tt * ltt + a_trt * ltr, w_p.x * lr + w_p.y * ltt + w_p.z * ltr);
+}
+#endif
 
 #ifdef _SUBSURFACE
 float3 sample_geom_tex1_rgb(uint g, float2 ftc, uint2 size1) {
@@ -1441,10 +1475,12 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 	uint   matid_mask  = uint(constant_buffer.params3.y);
 	uint   medium_mask = uint(constant_buffer.params3.z);
 	uint   trans_mask  = uint(constant_buffer.params3.w);
+	uint   hair_mask   = uint(constant_buffer.params4.x);
 #else
 	uint   matid_mask  = uint(0);
 	uint   medium_mask = uint(0);
 	uint   trans_mask  = uint(0);
+	uint   hair_mask   = uint(0);
 #endif
 #ifdef _DOF
 	float4 lens      = lens_focus();
@@ -1834,6 +1870,13 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 #ifdef _GRAINS
 			is_grain = grain_geometry(g);
 #endif
+			bool is_hair = false;
+#ifdef _HAIR
+			is_hair = (hair_mask != uint(0)) && geom_in_mask(g, hair_mask);
+			if (is_hair) {
+				fetch_tex1 = true;
+			}
+#endif
 			// Issue texture fetches back-to-back to overlap memory latency with vertex/normal math
 			if (!is_grain) {
 				tex0 = geometry_texture0(g, texel0);
@@ -2063,6 +2106,176 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 					}
 					rd = sdir;
 					ro = offset_ray(hit, ng, sdir);
+					continue;
+				}
+			}
+#endif
+
+#ifdef _HAIR
+			if (is_hair) {
+				bool   has_hmat = tex1.b <= 0.5;
+				float2 d1       = uv1 - uv0;
+				float2 d2       = uv2 - uv0;
+				if (has_hmat || dot(d1, d1) + dot(d2, d2) < 0.000001) {
+					special_primary = true;
+					float3 h_wo     = -rd;
+					float  d01      = dot(vn0, vn1);
+					float  d02      = dot(vn0, vn2);
+					float  d12      = dot(vn1, vn2);
+					float3 t_obj    = vp2 - vp1;
+					if (d01 > 0.98 && d02 > 0.98) {
+						t_obj = e1;
+						if (dot(e2, e2) > dot(e1, e1)) {
+							t_obj = e2;
+						}
+					}
+					else if (d01 >= d02 && d01 >= d12) {
+						t_obj = e1;
+					}
+					else if (d02 >= d12) {
+						t_obj = e2;
+					}
+					float3 hair_t    = normalize(obj_to_world * t_obj);
+					float3 we1       = obj_to_world * e1;
+					float3 we2       = obj_to_world * e2;
+					float  hair_diam = clamp(sqrt(min(dot(we1, we1), dot(we2, we2))) * 1.45, 0.0008, 0.02);
+
+					float bm = clamp(tex2.g, 0.06, 1.0);
+					float bn = clamp(bm * 1.15, 0.16, 0.70);
+					float ct = 0.45;
+					float su = 0.28;
+					float rc = 0.20;
+					if (has_hmat) {
+						bn = clamp(tex2.r, 0.06, 1.0);
+						ct = clamp(tex2.b, 0.0, 1.0);
+						su = clamp(tex1.r, 0.0, 1.0);
+						rc = clamp(tex1.g, 0.0, 1.0);
+					}
+
+					float3 hb = clamp(texcolor, float3(0.002, 0.002, 0.002), float3(0.98, 0.98, 0.98));
+					if (rc > 0.001) {
+						uint  sh = hash_u32(uint(frac(uv0.x) * 32767.0 + 0.5) ^ hash_u32(uint(frac(uv0.y) * 32767.0 + 0.5) * uint(2654435761)));
+						float s1 = hash_unorm(sh);
+						float s2 = hash_unorm(hash_u32(sh + uint(17)));
+						hb       = clamp(hb * exp2((s1 - 0.5) * rc * 1.25) * lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.92, 0.99, 1.08), float3(1.09, 0.99, 0.89), s2), rc), 0.002, 0.98);
+					}
+
+					float  sto = clamp(dot(h_wo, hair_t), -0.9999, 0.9999);
+					float  cto = sqrt(max(1.0 - sto * sto, 0.000001));
+					float3 ur  = h_wo - hair_t * sto;
+					if (dot(ur, ur) > 0.00000001) {
+						ur = normalize(ur);
+					}
+					else {
+						ur = create_basis(hair_t).tangent;
+					}
+					float3 vr = cross(hair_t, ur);
+
+					// Chiang absorption, cuticle tilt shifts, lobe variances & Fresnel
+					float  dc  = 5.969 + bn * (-0.215 + bn * (2.532 + bn * (-10.73 + bn * 5.574)));
+					float3 lc  = log(hb) / max(dc, 0.5);
+					float3 sig = lc * lc;
+					float  to  = atan2(sto, cto);
+					float  alp = su * 0.1745329;
+					float  tr  = clamp(to - 2.0 * alp, -1.56, 1.56);
+					float  ttt = clamp(to + alp, -1.56, 1.56);
+					float  ttr = clamp(to + 4.0 * alp, -1.56, 1.56);
+					float4 cs0 = float4(cos(tr), sin(tr), cos(ttt), sin(ttt));
+					float2 cs2 = float2(cos(ttr), sin(ttr));
+
+					float  bmr  = lerp(bm, bm * 0.60, ct);
+					float  vref = clamp(bm * bm * 1.05, 0.004, 1.8);
+					float3 vv   = float3(clamp(bmr * bmr * 1.05, 0.003, 1.8), max(vref * 0.25, 0.003), min(vref * 4.0, 2.4));
+					float3 iv   = float3(1.0, 1.0, 1.0) / vv;
+					float3 e2   = exp(-2.0 * iv);
+					float3 mn   = iv / max(float3(1.0, 1.0, 1.0) - e2, float3(0.00001, 0.00001, 0.00001));
+					float  sw   = clamp((0.18 * bn + 0.72 * bn * bn) * 0.65, 0.08, 1.5);
+					float2 ts   = float2(sw, sw * 2.2);
+					float2 its  = float2(1.0, 1.0) / ts;
+					float2 tk   = exp(-PI * its);
+					float2 tn   = its / max((float2(1.0, 1.0) - tk) / (float2(1.0, 1.0) + tk), float2(0.00001, 0.00001));
+
+					float  hf0  = fresnel_dielectric(max(cto * 0.835, 0.02), 0.645161);
+					float  hfr  = clamp(hf0 * lerp(0.55, 1.55, ct) + ct * 0.028, 0.015, 0.88);
+					float  hint = clamp(0.14 + hf0 * 2.4, 0.16, 0.48);
+					float3 htr  = exp(-sig * (1.75 / sqrt(max(1.0 - sto * sto * 0.41623, 0.08))));
+					float  hrem = max(1.0 - hfr, 0.0);
+					float3 a_r  = float3(hfr, hfr, hfr);
+					float3 a_tt = htr * (hrem * (1.0 - hint));
+					float3 a_tr = htr * htr * (hrem * hint);
+					float3 w_p  = float3(max(luma(a_r), 0.001), max(luma(a_tt), 0.001), max(luma(a_tr), 0.001));
+					w_p         = w_p / (w_p.x + w_p.y + w_p.z);
+
+#ifdef _ENV_SAMPLING
+					if (use_env) {
+						env_sample lgt = sample_env_rng(px, sample_index, dim_base + DIM_LIGHT, cache, frame, env_angle);
+						if (lgt.pdf > 0.0) {
+							float  lst = clamp(dot(lgt.dir, hair_t), -0.9999, 0.9999);
+							float  lct = sqrt(max(1.0 - lst * lst, 0.000001));
+							float  lpa = abs(atan2(dot(lgt.dir, vr), dot(lgt.dir, ur)));
+							float4 he  = hair_eval_ang(a_r, a_tt, a_tr, w_p, iv, mn, its, tn, cs0, cs2, lst, lct, lpa);
+							if (he.w > 0.000001) {
+								float3 so = hit + ng * 0.0004;
+								if (dot(lgt.dir, ng) < 0.0) {
+									so = hit + lgt.dir * hair_diam;
+								}
+								if (!occluded(so, lgt.dir)) {
+									accum += clamp(throughput * he.xyz * env_radiance_uv(lgt.uv, env_str) * (mis_weight(lgt.pdf, he.w) / lgt.pdf), 0.0, 8.0);
+								}
+							}
+						}
+					}
+#endif
+					if (i + 1 >= DEPTH) {
+						break;
+					}
+					float sel = rnd(px, sample_index, dim_base + DIM_SELECT2, cache, frame);
+					float u1  = rnd(px, sample_index, dim_base + DIM_DIR, cache, frame);
+					float u2  = rnd(px, sample_index, dim_base + DIM_DIR + 1, cache, frame);
+					float u3  = hash_unorm(pixel_hash(px, sample_index, dim_base + 733));
+					float sti = 0.0;
+					float phi = 0.0;
+					float pa  = 0.0;
+					if (sel < w_p.x) {
+						sti      = hair_sample_sin_ti(cs0.x, cs0.y, vv.x, e2.x, u1, u2);
+						float sp = clamp(2.0 * u3 - 1.0, -0.9999, 0.9999);
+						phi      = 2.0 * atan2(sp, sqrt(max(1.0 - sp * sp, 0.0)));
+						pa       = abs(phi);
+					}
+					else if (sel < w_p.x + w_p.y) {
+						sti      = hair_sample_sin_ti(cs0.z, cs0.w, vv.y, e2.y, u1, u2);
+						float dp = hair_sample_tlog(u3, ts.x, tk.x);
+						phi      = PI - dp;
+						pa       = PI - abs(dp);
+					}
+					else {
+						sti = hair_sample_sin_ti(cs2.x, cs2.y, vv.z, e2.z, u1, u2);
+						phi = hair_sample_tlog(u3, ts.y, tk.y);
+						pa  = abs(phi);
+					}
+					float  cti = sqrt(max(1.0 - sti * sti, 0.000001));
+					float3 nd  = normalize(hair_t * sti + (ur * cos(phi) + vr * sin(phi)) * cti);
+					float4 he  = hair_eval_ang(a_r, a_tt, a_tr, w_p, iv, mn, its, tn, cs0, cs2, sti, cti, pa);
+					if (he.w <= 0.000001) {
+						break;
+					}
+					throughput *= he.xyz / he.w;
+#ifdef _ROULETTE
+					scatters += 1;
+					if (scatters >= rr_start + 2) {
+						float rr = roulette(throughput, warp_rr_u(px, sample_index, i + 1, frame));
+						if (rr == 0.0) {
+							break;
+						}
+						throughput *= rr;
+					}
+#endif
+					ro = hit + ng * 0.0004;
+					if (dot(nd, ng) < 0.0) {
+						ro = hit + nd * hair_diam;
+					}
+					rd       = nd;
+					bsdf_pdf = he.w;
 					continue;
 				}
 			}
