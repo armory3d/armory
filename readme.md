@@ -5,8 +5,8 @@ armory
 
 3D Graphics Creation Tools
 
-- [/editor](https://github.com/armory3d/armory/tree/main/editor) - Armory editor
-- [/paint](https://github.com/armory3d/armory/tree/main/paint) - 3D PBR texture painting
+- [/editor](https://github.com/armory3d/armory/tree/main/editor) - 3D editor
+- [/paint](https://github.com/armory3d/armory/tree/main/paint) - 3D texture painting
 
 ---
 
