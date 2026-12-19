@@ -67,7 +67,7 @@ void import_arm_run_project_on_next_frame(void *_) {
 	scene_world->strength       = g_project->envmap_strength;
 	g_context->envmap_angle     = g_project->envmap_angle;
 	g_context->show_envmap_blur = g_project->envmap_blur;
-	if (g_context->show_envmap_blur) {
+	if (g_context->show_envmap && g_context->show_envmap_blur) {
 		scene_world->_->envmap = scene_world->_->radiance_mipmaps->buffer[0];
 	}
 }
@@ -1378,7 +1378,8 @@ void import_arm_run_project(char *path) {
 		images[i].abs = abs;
 	}
 
-	i32 decoded_end = 0;
+	bool envmap_found = false;
+	i32  decoded_end  = 0;
 	for (i32 i = 0; i < image_count; ++i) {
 		if (i == decoded_end) {
 			decoded_end = import_arm_decode_images(images, i, image_count);
@@ -1402,12 +1403,20 @@ void import_arm_run_project(char *path) {
 		if (any_map_get(data_cached_textures, abs) == NULL && !iron_file_exists(abs)) {
 			import_arm_make_pink(abs);
 		}
-		bool hdr_as_envmap = path_has_ext(abs, "hdr") && g_project->envmap != NULL && string_equals(g_project->envmap, path_normalize(abs));
+		bool missing       = !im->decoded && !iron_file_exists(abs);
+		bool hdr_as_envmap = !missing && path_has_ext(abs, "hdr") && g_project->envmap != NULL && string_equals(g_project->envmap, path_normalize(abs));
+		if (hdr_as_envmap) {
+			envmap_found = true;
+		}
 		import_texture_run(abs, hdr_as_envmap);
 		progress_loaded++;
 		ui_header_draw_progress(0.1 + 0.7 * (0.8 * import_arm_progress_unpacked / (f32)progress_bytes + 0.2 * progress_loaded / (f32)progress_assets));
 	}
 	free(images);
+	bool envmap_missing = g_project->envmap != NULL && !envmap_found;
+	if (envmap_missing) {
+		g_project->envmap = NULL;
+	}
 
 	if (g_project->font_assets != NULL) {
 		for (i32 i = 0; i < g_project->font_assets->length; ++i) {
@@ -1763,7 +1772,9 @@ void import_arm_run_project(char *path) {
 	}
 
 	ui_header_draw_progress(1.0);
-	sys_notify_on_next_frame(&import_arm_run_project_on_next_frame, NULL);
+	if (!envmap_missing) {
+		sys_notify_on_next_frame(&import_arm_run_project_on_next_frame, NULL);
+	}
 
 	base_update_tools();
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
@@ -1828,10 +1839,12 @@ void import_arm_run_brush_from_project(project_t *project, char *path) {
 			abs = string_copy(path_normalize(abs));
 			import_arm_unpack_asset(project, abs, file, true);
 		}
+		bool missing = false;
 		if (any_map_get(data_cached_textures, abs) == NULL && !iron_file_exists(abs)) {
 			import_arm_make_pink(abs);
+			missing = true;
 		}
-		import_texture_run(abs, true);
+		import_texture_run(abs, !missing);
 	}
 
 	slot_brush_t_array_t *imported = any_array_create_from_raw((void *[]){}, 0);
