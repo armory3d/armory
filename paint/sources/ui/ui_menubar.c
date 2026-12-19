@@ -541,6 +541,26 @@ void ui_menubar_draw_category_items() {
 			context_set_viewport_mode(m);
 			ui_menu_keep_open = true;
 		}
+
+		if (gpu_raytrace_supported()) {
+			g_ui->enabled = g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE;
+			ui_menu_align();
+			string_array_t *pathtrace_mode_items = any_array_create_from_raw_tmp(
+			    (void *[]){
+			        tr("Fast"),
+			        tr("Full"),
+			    },
+			    2);
+			ui_inline_radio(&g_config->pathtrace_mode, pathtrace_mode_items, UI_ALIGN_LEFT);
+			g_ui->enabled = true;
+			if (ui_item_changed()) {
+				render_path_raytrace_ready       = false;
+				render_path_raytrace_init_shader = true;
+				g_context->ddirty                = 2;
+				config_save();
+				ui_menu_keep_open = true;
+			}
+		}
 	}
 	else if (ui_menubar_category == MENUBAR_CATEGORY_CAMERA) {
 		if (ui_menu_button(tr("Reset"), any_map_get(g_keymap, "view_reset"), ICON_NONE)) {

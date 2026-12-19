@@ -678,21 +678,6 @@ void box_preferences_viewport_tab() {
 
 	box_preferences_section(tr("Path Tracer"));
 
-	ui_row2();
-
-	string_array_t *pathtrace_mode_combo = any_array_create_from_raw_tmp(
-	    (void *[]){
-	        tr("Fast"),
-	        tr("Full"),
-	    },
-	    2);
-	ui_combo(&g_config->pathtrace_mode, pathtrace_mode_combo, tr("Mode"), true, UI_ALIGN_LEFT, true);
-	if (ui_item_changed()) {
-		render_path_raytrace_ready       = false;
-		render_path_raytrace_init_shader = true;
-		g_context->ddirty                = 2;
-	}
-
 	ui_slider_int(&g_config->pathtrace_frames, tr("Frames"), 1, 128, false, true, UI_ALIGN_RIGHT, true);
 	if (g_config->pathtrace_frames < 1) {
 		g_config->pathtrace_frames = 1;
