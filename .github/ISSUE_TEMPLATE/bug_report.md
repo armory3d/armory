@@ -12,7 +12,7 @@ https://forums.armorpaint.org/c/support
 -->
 
 <!-- Please search existing issues first:
-https://github.com/armory3d/armorpaint/issues?q=is%3Aissue
+https://github.com/armory3d/armory/issues?q=is%3Aissue
 -->
 
 **ArmorPaint version:**

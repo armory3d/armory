@@ -92,7 +92,7 @@ void ui_menubar_draw_category_items_about_box() {
 #endif
 
 	if (ui_icon_button(tr("Contributors"), ICON_LINK, UI_ALIGN_CENTER)) {
-		iron_load_url("https://github.com/armory3d/armorpaint/graphs/contributors");
+		iron_load_url("https://github.com/armory3d/armory/graphs/contributors");
 	}
 	if (ui_icon_button(tr("OK"), ICON_CHECK, UI_ALIGN_CENTER)) {
 		ui_box_hide();
@@ -750,7 +750,11 @@ void ui_menubar_draw_category_items() {
 	}
 	else if (ui_menubar_category == MENUBAR_CATEGORY_HELP) {
 		if (ui_menu_button(tr("Manual"), "", ICON_HELP)) {
+#ifdef IS_EDITOR
+			iron_load_url("https://armory3d.com/manual");
+#else
 			iron_load_url("https://armorpaint.org/manual");
+#endif
 		}
 		if (ui_menu_button(tr("How To"), "", ICON_HELP)) {
 			iron_load_url("https://forums.armorpaint.org/c/how-to");
@@ -759,25 +763,24 @@ void ui_menubar_draw_category_items() {
 			iron_load_url("https://forums.armorpaint.org/c/news");
 		}
 		if (ui_menu_button(tr("Issue Tracker"), "", ICON_LINK)) {
-			iron_load_url("https://github.com/armory3d/armorpaint/issues");
+			iron_load_url("https://github.com/armory3d/armory/issues");
 		}
 		if (ui_menu_button(tr("Report Bug"), "", ICON_LINK)) {
 #if defined(IRON_MACOS) || defined(IRON_IOS) // Limited url length
-			iron_load_url(string("https://github.com/armory3d/armorpaint/issues/new?labels=bug&template=bug_report.md&body=*%s%%20%s-%s,%%20%s", manifest_title,
+			iron_load_url(string("https://github.com/armory3d/armory/issues/new?labels=bug&template=bug_report.md&body=*%s%%20%s-%s,%%20%s", manifest_title,
 			                     manifest_version, config_get_sha(), iron_system_id()));
 #else
-			iron_load_url(string("https://github.com/armory3d/armorpaint/issues/new?labels=bug&template=bug_report.md&body=*%s%%20%s-%s,%%20%s*%%0A%%0A**Issue "
+			iron_load_url(string("https://github.com/armory3d/armory/issues/new?labels=bug&template=bug_report.md&body=*%s%%20%s-%s,%%20%s*%%0A%%0A**Issue "
 			                     "description:**%%0A%%0A**Steps to reproduce:**%%0A%%0A",
 			                     manifest_title, manifest_version, config_get_sha(), iron_system_id()));
 #endif
 		}
 		if (ui_menu_button(tr("Request Feature"), "", ICON_LINK)) {
 #if defined(IRON_MACOS) || defined(IRON_IOS) // Limited url length
-			iron_load_url(
-			    string("https://github.com/armory3d/armorpaint/issues/new?labels=feature%%20request&template=feature_request.md&body=*%s%%20%s-%s,%%20%s",
-				       manifest_title, manifest_version, config_get_sha(), iron_system_id()));
+			iron_load_url(string("https://github.com/armory3d/armory/issues/new?labels=feature%%20request&template=feature_request.md&body=*%s%%20%s-%s,%%20%s",
+			                     manifest_title, manifest_version, config_get_sha(), iron_system_id()));
 #else
-			iron_load_url(string("https://github.com/armory3d/armorpaint/issues/"
+			iron_load_url(string("https://github.com/armory3d/armory/issues/"
 			                     "new?labels=feature%%20request&template=feature_request.md&body=*%s%%20%s-%s,%%20%s*%%0A%%0A**Feature description:**%%0A%%0A",
 			                     manifest_title, manifest_version, config_get_sha(), iron_system_id()));
 #endif

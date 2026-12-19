@@ -29,21 +29,21 @@ cd armory/editor
 **macOS (arm64)**
 ```bash
 ../base/make
-# Open generated Xcode project at `build/ArmorPaint.xcodeproj`
+# Open generated Xcode project at `build/Armory3D.xcodeproj`
 # Build and run
 ```
 
 **Android (arm64)**
 ```bash
 ../base/make --target android
-# Open generated Android Studio project at `build/ArmorPaint`
+# Open generated Android Studio project at `build/Armory3D`
 # Build for device
 ```
 
 **iOS (arm64)**
 ```bash
 ../base/make --target ios
-# Open generated Xcode project `build/ArmorPaint.xcodeproj`
+# Open generated Xcode project `build/Armory3D.xcodeproj`
 # Build for device
 ```
 

@@ -49,7 +49,7 @@ void project_import_mesh_box_menu() {
 		append_default ? project_import_mesh_box_import() : project_import_mesh_box_append();
 	}
 	if (ui_menu_button(tr("Help"), "", ICON_HELP)) {
-		iron_load_url("https://github.com/armory3d/armorpaint_web/blob/main/manual.md#faq");
+		iron_load_url("https://armorpaint.org/manual#faq");
 	}
 }
 

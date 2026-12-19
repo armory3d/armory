@@ -378,7 +378,11 @@ void box_projects_get_started_tab() {
 		ui_separator(UI_ELEMENT_H(), false);
 
 		if (ui_icon_button(tr("Manual"), ICON_HELP, UI_ALIGN_CENTER)) {
+#ifdef IS_EDITOR
+			iron_load_url("https://armory3d.com/manual");
+#else
 			iron_load_url("https://armorpaint.org/manual");
+#endif
 		}
 		if (ui_icon_button(tr("How To"), ICON_HELP, UI_ALIGN_CENTER)) {
 			iron_load_url("https://forums.armorpaint.org/c/how-to");
