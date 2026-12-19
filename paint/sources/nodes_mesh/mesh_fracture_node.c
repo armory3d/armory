@@ -2528,6 +2528,22 @@ void mesh_fracture_ocean_bodies(mesh_fracture_t *fr, physics_ocean_t *ocean) {
 	}
 }
 
+void mesh_fracture_hair_spheres(mesh_fracture_t *fr, physics_hair_t *hair) {
+	if (fr == NULL || hair == NULL) {
+		return;
+	}
+	for (i32 b = 0; b < fr->np; b++) {
+		if (b >= fr->np_main && fr->st[b * FRACTURE_BS + 13] < 0.5f) {
+			continue;
+		}
+		f32   *s   = fr->st + b * FRACTURE_BS;
+		f32    rad = fmaxf(fr->rad[b] * 0.75f, 0.02f);
+		vec4_t pos = {s[0], s[1], s[2], 1.0f};
+		vec4_t vel = {s[7], s[8], s[9], 0.0f};
+		physics_hair_add_extra_sphere(hair, pos, rad, vel);
+	}
+}
+
 // Pushes a small sphere out of the chunks, no push back
 i32 mesh_fracture_collide(mesh_fracture_t *fr, vec4_t *pos, f32 radius, physics_hit_t *hit) {
 	i32 any = 0;

@@ -86,6 +86,7 @@ void nodes_mesh_init() {
 	mesh_fire_node_init();
 	mesh_fluid_node_init();
 	mesh_fracture_node_init();
+	mesh_hair_node_init();
 	mesh_mirror_node_init();
 	mesh_ocean_node_init();
 	mesh_scatter_node_init();
@@ -621,6 +622,12 @@ bool nodes_mesh_is_granular(mesh_object_t *o) {
 bool nodes_mesh_is_volume(mesh_object_t *o) {
 	mesh_nodes_t *slot = nodes_mesh_get(o, false);
 	return slot != NULL && slot->canvas != NULL && (nodes_mesh_has_node(slot->canvas, "MESH_SMOKE") || nodes_mesh_has_node(slot->canvas, "MESH_FIRE"));
+}
+
+// Strands from the hair node, rendered with an anisotropic hair BSDF by the full path tracer
+bool nodes_mesh_is_hair(mesh_object_t *o) {
+	mesh_nodes_t *slot = nodes_mesh_get(o, false);
+	return slot != NULL && slot->canvas != NULL && nodes_mesh_has_node(slot->canvas, "MESH_HAIR");
 }
 
 static mesh_nodes_t *nodes_mesh_find(i32 uid) {

@@ -62,6 +62,7 @@
 #include "nodes_material/geometry_node.c"
 #include "nodes_material/gradient_texture_node.c"
 #include "nodes_material/group_node.c"
+#include "nodes_material/hair_node.c"
 #include "nodes_material/hue_saturation_value_node.c"
 #include "nodes_material/image_texture_node.c"
 #include "nodes_material/invert_color_node.c"
@@ -117,6 +118,7 @@
 #include "nodes_mesh/mesh_fluid_node.c"
 #include "nodes_mesh/mesh_fracture_node.c"
 #include "nodes_mesh/mesh_group_node.c"
+#include "nodes_mesh/mesh_hair_node.c"
 #include "nodes_mesh/mesh_image_node.c"
 #include "nodes_mesh/mesh_input_node.c"
 #include "nodes_mesh/mesh_join_node.c"
@@ -423,7 +425,7 @@ void _kickstart() {
 	ui_sidebar_w_mini             = ui_sidebar_default_w_mini;
 	console_last_traces           = any_array_create(0);
 	ui_box_hwnd                   = ui_window_create();
-	render_path_raytrace_f32a     = f32_array_create(36);
+	render_path_raytrace_f32a     = f32_array_create(40);
 	render_path_raytrace_help_mat = mat4_identity();
 	neural_node_results           = any_imap_create();
 
