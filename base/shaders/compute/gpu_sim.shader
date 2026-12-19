@@ -94,6 +94,7 @@ const int K_MG_RESTRICT = 37;
 const int K_MG_PROLONG  = 38;
 const int K_PCG_DOT     = 39;
 const int K_SUBSTEP     = 40;
+const int K_ADVECT_CORR = 41;
 
 // Scalars
 const int C_RZ    = 0;
@@ -293,6 +294,53 @@ float random(uint x) {
 	return float(hash(x) >> uint(8)) / 16777216.0;
 }
 
+float hash3_f(int3 p, uint seed) {
+	uint h = uint(p.x * 374761393 + p.y * 668265263 + p.z * 1274126177) ^ seed;
+	return random(h);
+}
+
+// Smooth 3D value noise in [0, 1]
+float noise3(float3 p, uint seed) {
+	float3 fl = floor(p);
+	int3   i  = int3(int(fl.x), int(fl.y), int(fl.z));
+	float3 f  = p - fl;
+	float3 u  = f * f * (float3(3.0, 3.0, 3.0) - f * 2.0);
+	float c000 = hash3_f(i + int3(0, 0, 0), seed);
+	float c100 = hash3_f(i + int3(1, 0, 0), seed);
+	float c010 = hash3_f(i + int3(0, 1, 0), seed);
+	float c110 = hash3_f(i + int3(1, 1, 0), seed);
+	float c001 = hash3_f(i + int3(0, 0, 1), seed);
+	float c101 = hash3_f(i + int3(1, 0, 1), seed);
+	float c011 = hash3_f(i + int3(0, 1, 1), seed);
+	float c111 = hash3_f(i + int3(1, 1, 1), seed);
+	float c00  = lerp(c000, c100, u.x);
+	float c10  = lerp(c010, c110, u.x);
+	float c01  = lerp(c001, c101, u.x);
+	float c11  = lerp(c011, c111, u.x);
+	return lerp(lerp(c00, c10, u.y), lerp(c01, c11, u.y), u.z);
+}
+
+// Divergence-free 3D curl noise for turbulent flame licks and swirling eddies
+float3 curl_noise3(float3 p, uint seed) {
+	float e = 0.25;
+	float x_py = noise3(p + float3(0.0, e, 0.0), seed);
+	float x_my = noise3(p - float3(0.0, e, 0.0), seed);
+	float x_pz = noise3(p + float3(0.0, 0.0, e), seed);
+	float x_mz = noise3(p - float3(0.0, 0.0, e), seed);
+	uint  s1   = seed + uint(1013904223);
+	float y_px = noise3(p + float3(e, 0.0, 0.0), s1);
+	float y_mx = noise3(p - float3(e, 0.0, 0.0), s1);
+	float y_pz = noise3(p + float3(0.0, 0.0, e), s1);
+	float y_mz = noise3(p - float3(0.0, 0.0, e), s1);
+	uint  s2   = seed + uint(2027808446);
+	float z_px = noise3(p + float3(e, 0.0, 0.0), s2);
+	float z_mx = noise3(p - float3(e, 0.0, 0.0), s2);
+	float z_py = noise3(p + float3(0.0, e, 0.0), s2);
+	float z_my = noise3(p - float3(0.0, e, 0.0), s2);
+	float inv  = 0.5 / e;
+	return float3((z_py - z_my) - (y_pz - y_mz), (x_pz - x_mz) - (z_px - z_mx), (y_px - y_mx) - (x_py - x_my)) * inv;
+}
+
 void add_fixed(int field, int i, float v, float scale) {
 	uint old = atomic_add(data, slot(field) + uint(i), to_fixed(v, scale));
 }
@@ -375,24 +423,56 @@ void close_faces(int t, int a) {
 }
 
 void advect_air(int t, int a) {
-	int3   n = face_dims(a);
-	int3   c = unflatten(t, n);
-	float3 p = float3(float(c.x), float(c.y), float(c.z)) + face_offset(a);
-	float3 v = velocity_at(S_TMP, p);
-	float  s = sub_dt() / cell_size();
-	st(slot(S_VEL + a), t, trilinear_face(S_TMP, a, p - v * s));
+	int3   n    = face_dims(a);
+	int3   c    = unflatten(t, n);
+	float3 p    = float3(float(c.x), float(c.y), float(c.z)) + face_offset(a);
+	float3 v0   = velocity_at(S_TMP, p);
+	float  s    = sub_dt() / cell_size();
+	float3 vmid = velocity_at(S_TMP, p - v0 * (0.5 * s));
+	st(slot(S_VEL + a), t, trilinear_face(S_TMP, a, p - vmid * s));
 }
 
-// Up to eight fields at once, their copies in the scratch fields
+// RK2 trace from a cell center (dir = 1.0 backtrace, -1.0 forward trace)
+float3 trace_cell(int3 c, float dir) {
+	float3 p    = float3(float(c.x), float(c.y), float(c.z)) + 0.5;
+	float3 v0   = center_velocity(c.x, c.y, c.z);
+	float  s    = dir * sub_dt() / cell_size();
+	float3 vmid = velocity_at(S_VEL, p - v0 * (0.5 * s));
+	return p - vmid * s;
+}
+
+// MacCormack pass 1: up to four fields in S_CT[0..3], forward-advected phi_hat into S_CT[4..7]
 void advect_cells(int t) {
 	int3   c = unflatten(t, int3(nx(), ny(), nz()));
-	float3 p = float3(float(c.x), float(c.y), float(c.z)) + 0.5;
-	float3 v = center_velocity(c.x, c.y, c.z);
-	float3 q = p - v * (sub_dt() / cell_size());
+	float3 q = trace_cell(c, 1.0);
 	int3   n = int3(nx(), ny(), nz());
 	float3 o = float3(0.5, 0.5, 0.5);
 	int    k = int(constant_buffer.op.w);
 	uint   s = slot(S_CT);
+	for (int f = 0; f < k; f += 1) {
+		float v = trilinear(s + uint(f * cells()), n, o, q);
+		st(s + uint((4 + f) * cells()), t, v);
+	}
+}
+
+// MacCormack pass 2: backward error correction clamped to the local 8-cell stencil min/max
+void advect_cells_corr(int t) {
+	int3   n      = int3(nx(), ny(), nz());
+	int3   c      = unflatten(t, n);
+	float3 q_back = trace_cell(c, 1.0);
+	float3 q_fwd  = trace_cell(c, 0.0 - 1.0);
+	float3 o      = float3(0.5, 0.5, 0.5);
+	float  gx     = clamp(q_back.x - 0.5, 0.0, float(n.x) - 1.001);
+	float  gy     = clamp(q_back.y - 0.5, 0.0, float(n.y) - 1.001);
+	float  gz     = clamp(q_back.z - 0.5, 0.0, float(n.z) - 1.001);
+	int    cx     = int(gx);
+	int    cy     = int(gy);
+	int    cz     = int(gz);
+	int    dj     = n.x;
+	int    dk     = n.x * n.y;
+	int    b      = cx + n.x * (cy + n.y * cz);
+	int    k      = int(constant_buffer.op.w);
+	uint   s      = slot(S_CT);
 	for (int f = 0; f < k; f += 1) {
 		uint dst = constant_buffer.u0.x;
 		if (f == 1) {
@@ -404,19 +484,24 @@ void advect_cells(int t) {
 		if (f == 3) {
 			dst = constant_buffer.u0.w;
 		}
-		if (f == 4) {
-			dst = constant_buffer.u1.x;
-		}
-		if (f == 5) {
-			dst = constant_buffer.u1.y;
-		}
-		if (f == 6) {
-			dst = constant_buffer.u1.z;
-		}
-		if (f == 7) {
-			dst = constant_buffer.u1.w;
-		}
-		st(dst, t, trilinear(s + uint(f * cells()), n, o, q));
+		uint  src     = s + uint(f * cells());
+		uint  hat     = s + uint((4 + f) * cells());
+		float phi_hat = ld(hat, t);
+		float phi_0   = ld(src, t);
+		float phi_b   = trilinear(hat, n, o, q_fwd);
+		float v       = phi_hat + 0.5 * (phi_0 - phi_b);
+		// Clamp to the 8 corners of the backtrace cell for unconditional stability with sharp edges
+		float v000 = ld(src, b);
+		float v100 = ld(src, b + 1);
+		float v010 = ld(src, b + dj);
+		float v110 = ld(src, b + dj + 1);
+		float v001 = ld(src, b + dk);
+		float v101 = ld(src, b + dk + 1);
+		float v011 = ld(src, b + dk + dj);
+		float v111 = ld(src, b + dk + dj + 1);
+		float lo   = min(min(min(v000, v100), min(v010, v110)), min(min(v001, v101), min(v011, v111)));
+		float hi   = max(max(max(v000, v100), max(v010, v110)), max(max(v001, v101), max(v011, v111)));
+		st(dst, t, clamp(v, lo, hi));
 	}
 }
 
@@ -424,7 +509,6 @@ void advect_cells(int t) {
 void burn(int t) {
 	int    gases = int(constant_buffer.u0.x);
 	float  dt    = sub_dt();
-	float  keep  = 1.0 / (1.0 + dt * constant_buffer.f0.x);
 	float  fade  = 1.0 / (1.0 + dt * constant_buffer.f0.w);
 	uint   temp  = slot(S_TEMP);
 	float  heat  = ld(temp, t);
@@ -432,8 +516,12 @@ void burn(int t) {
 		uint  df     = slot(S_DENS) + uint(g * cells());
 		uint  ff     = slot(S_FLAME) + uint(g * cells());
 		float flame  = ld(ff, t);
+		// Core flame stays vigorous while thinning outer tips pinch off into slender pointed tongues
+		float inv_f  = 1.0 - min(flame, 1.0);
+		float rate   = constant_buffer.f0.x * (0.74 + 1.15 * inv_f * inv_f);
+		float keep   = 1.0 / (1.0 + dt * rate);
 		float burned = flame * (1.0 - keep);
-		float tip    = 1.0 - min(flame * 4.0, 1.0);
+		float tip    = 1.0 - min(flame * 4.5, 1.0);
 		st(ff, t, flame - burned);
 		st(df, t, (ld(df, t) + burned * constant_buffer.f0.y * tip) * fade);
 		heat = heat + burned * constant_buffer.f0.z;
@@ -458,22 +546,35 @@ void emit(int t) {
 	if (data[sol + uint(cell)] != uint(0)) {
 		return;
 	}
-	uint seed = hash(uint(t) ^ hash(constant_buffer.u0.w));
+	uint   seed = hash(uint(t) ^ hash(constant_buffer.u0.w));
+	uint   nseed = constant_buffer.u0.z;
+	float  sim_t = constant_buffer.f0.y;
+	float3 p     = float3(float(c.x), float(c.y), float(ke)) * 0.22 - float3(0.0, 0.0, sim_t * 3.8);
+	float  n1    = noise3(p, nseed);
+	float  n2    = noise3(p * 2.1 + float3(13.7, 7.3, 0.0 - sim_t * 3.2), nseed + uint(31337));
+	float  turb  = n1 * 0.65 + n2 * 0.35;
 	if (((constant_buffer.u0.y >> uint(g)) & uint(1)) != uint(0)) {
-		// Flickers, the flame breaks into tongues as it rises
-		uint ff = slot(S_FLAME) + uint(g * cells());
-		st(ff, cell, max(ld(ff, cell), 0.5 + 0.5 * random(seed)));
+		// Coherent flickering pockets break the base into vigorous licking flame tongues
+		uint  ff   = slot(S_FLAME) + uint(g * cells());
+		float fval = clamp(0.40 + 0.85 * turb * turb + 0.18 * random(seed), 0.25, 1.0);
+		st(ff, cell, max(ld(ff, cell), fval));
 	}
 	else {
 		uint df = slot(S_DENS) + uint(g * cells());
 		st(df, cell, max(ld(df, cell), 1.0));
 	}
-	st(slot(S_TEMP), cell, max(ld(slot(S_TEMP), cell), 1.0));
-	int3 fc = int3(c.x, c.y, ke);
+	st(slot(S_TEMP), cell, max(ld(slot(S_TEMP), cell), 0.75 + 0.75 * turb));
+	int3   fc   = int3(c.x, c.y, ke);
+	float3 kick = curl_noise3(p * 0.85, nseed + uint(7919));
+	float  amp  = constant_buffer.f0.x * sub_dt();
 	for (int a = 0; a < 3; a += 1) {
-		uint vf = slot(S_VEL + a);
-		int  id = flatten(fc, face_dims(a));
-		st(vf, id, ld(vf, id) + (random(seed + uint(a + 1)) - 0.5) * constant_buffer.f0.x * sub_dt());
+		uint  vf = slot(S_VEL + a);
+		int   id = flatten(fc, face_dims(a));
+		float kv = comp(kick, a) * 0.60 + (random(seed + uint(a + 1)) - 0.5) * 0.30;
+		if (a == 2) {
+			kv = kv * 0.45 + 0.65 * turb; // Strong upward jet bias in hot pockets
+		}
+		st(vf, id, ld(vf, id) + kv * amp);
 	}
 }
 
@@ -517,7 +618,7 @@ void curl(int t) {
 	st(s + uint(n * 3), t, length(o));
 }
 
-// Confinement force per cell into scratch 4 - 6
+// Confinement force + multi-scale curl turbulence per cell into scratch 4 - 6
 void vorticity_force(int t) {
 	int3   c = unflatten(t, int3(nx(), ny(), nz()));
 	uint   s = slot(S_CT);
@@ -532,6 +633,16 @@ void vorticity_force(int t) {
 		if (gl >= 0.000000001) {
 			float3 o = float3(ld(s, t), ld(s + uint(n), t), ld(s + uint(n * 2), t));
 			f        = cross(g / gl, o) * (constant_buffer.f0.x * sub_dt());
+		}
+		float temp = ld(slot(S_TEMP), t);
+		if (temp > 0.04) {
+			uint   nseed = constant_buffer.u0.x;
+			float  sim_t = constant_buffer.f0.y;
+			float  buoy  = constant_buffer.f0.z;
+			float3 pc    = float3(float(c.x), float(c.y), float(c.z)) * 0.16 - float3(0.0, 0.0, sim_t * 2.6);
+			float3 cn    = curl_noise3(pc, nseed) * 0.65 + curl_noise3(pc * 2.1 + float3(5.2, 11.4, 0.0 - sim_t * 2.2), nseed + uint(541)) * 0.35;
+			float  gain  = min(temp, 1.5) * constant_buffer.f0.w * buoy * 0.32 * sub_dt();
+			f            = f + cn * gain;
 		}
 	}
 	st(s + uint(n * 4), t, f.x);
@@ -1731,6 +1842,9 @@ void sim() {
 	}
 	else if (k == K_ADVECT) {
 		advect_cells(t);
+	}
+	else if (k == K_ADVECT_CORR) {
+		advect_cells_corr(t);
 	}
 	else if (k == K_BURN) {
 		burn(t);

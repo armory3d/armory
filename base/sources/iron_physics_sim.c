@@ -10,9 +10,9 @@
 
 #define SIM_PARTICLE_MASS    0.125f // 8 per cell
 #define SIM_MAX_SUBSTEPS     16
-#define SIM_GAS_MAX_SUBSTEPS 2
+#define SIM_GAS_MAX_SUBSTEPS 3
 #define SIM_CFL              2.0f // Cells moved per substep
-#define SIM_GAS_CFL          8.0f // Semi-Lagrangian gas is unconditionally stable
+#define SIM_GAS_CFL          4.0f // Tighter CFL for crisp turbulent eddies
 #define SIM_PCG_TOLERANCE    1e-4f
 #define SIM_PCG_GAS_TOL      1e-3f
 #define SIM_PRESSURE_EPS     1e-4f
@@ -484,6 +484,7 @@ enum {
 	SIM_K_MG_PROLONG,
 	SIM_K_PCG_DOT,
 	SIM_K_SUBSTEP,
+	SIM_K_ADVECT_CORR,
 };
 
 #define SIM_GPU_DONE       5 // Scalars, C_* in gpu_sim.shader
@@ -529,6 +530,7 @@ typedef struct {
 	int       capacity; // Particles
 	float     wave;
 	unsigned  substeps;
+	float     sim_time;
 	int       obstacles; // In the solids last frame
 	uint32_t *solid;     // Solids with the obstacles
 	float    *svel;      // Velocity of the colliders, three fields
@@ -1118,6 +1120,7 @@ static void sim_gpu_substep(physics_sim_t *s, float dt, unsigned emit, int gas, 
 	vec4_t              grav  = physics_get_gravity();
 	sim_gpu_constants_t k     = {.f1 = {grav.x, grav.y, grav.z, dt}};
 	g->substeps++;
+	g->sim_time += dt > 0.0f ? dt : 0.016f;
 
 	if (gas) {
 		sim_gpu_copy(s, g->slots[SIM_GPU_VEL], g->slots[SIM_GPU_TMP], faces);
@@ -1142,8 +1145,10 @@ static void sim_gpu_substep(physics_sim_t *s, float dt, unsigned emit, int gas, 
 		}
 		k.u0[0] = emit;
 		k.u0[1] = fire;
+		k.u0[2] = s->seed * 7919u + 13u;
 		k.u0[3] = s->seed * 7919u + g->substeps;
 		k.f0[0] = s->buoyancy * 4.0f;
+		k.f0[1] = g->sim_time;
 		sim_gpu_run(s, &k, SIM_K_EMIT, n, 0);
 	}
 	if (s->gas_count > 0) {
@@ -1151,7 +1156,11 @@ static void sim_gpu_substep(physics_sim_t *s, float dt, unsigned emit, int gas, 
 		sim_gpu_run(s, &k, SIM_K_BUOYANCY, (int)g->faces[2], 2);
 	}
 	if (gas && s->vorticity > 0.0f) {
+		k.u0[0] = s->seed * 7919u + 29u;
 		k.f0[0] = s->vorticity * s->cell;
+		k.f0[1] = g->sim_time;
+		k.f0[2] = s->buoyancy;
+		k.f0[3] = s->vorticity;
 		sim_gpu_run(s, &k, SIM_K_CURL, n, 0);
 		sim_gpu_run(s, &k, SIM_K_VORT_FORCE, n, 0);
 		sim_gpu_faces(s, &k, SIM_K_VORT_APPLY);
@@ -1171,7 +1180,7 @@ static void sim_gpu_substep(physics_sim_t *s, float dt, unsigned emit, int gas, 
 	}
 
 	if (gas) {
-		// Temperature, then the density and flame of each gas, eight at a time through the scratch fields
+		// Temperature, then the density and flame of each gas, four at a time through MacCormack in S_CT[0..3] / S_CT[4..7]
 		uint32_t list[1 + 64];
 		int      count = 0;
 		list[count++]  = g->slots[SIM_GPU_TEMP];
@@ -1181,14 +1190,15 @@ static void sim_gpu_substep(physics_sim_t *s, float dt, unsigned emit, int gas, 
 				list[count++] = g->slots[SIM_GPU_FLAME] + (uint32_t)(i * n);
 			}
 		}
-		for (int first = 0; first < count; first += 8) {
-			int group = count - first < 8 ? count - first : 8;
+		for (int first = 0; first < count; first += 4) {
+			int group = count - first < 4 ? count - first : 4;
 			memset(k.u0, 0, sizeof(k.u0) * 2);
 			for (int f = 0; f < group; f++) {
 				sim_gpu_copy(s, list[first + f], g->slots[SIM_GPU_CT] + (uint32_t)(f * n), n);
-				(f < 4 ? k.u0 : k.u1)[f % 4] = list[first + f];
+				k.u0[f] = list[first + f];
 			}
 			sim_gpu_run(s, &k, SIM_K_ADVECT, n, group);
+			sim_gpu_run(s, &k, SIM_K_ADVECT_CORR, n, group);
 		}
 		k.u0[0] = (uint32_t)s->gas_count;
 		k.f0[0] = s->burn; // Rates, the kernel takes them over the substep
