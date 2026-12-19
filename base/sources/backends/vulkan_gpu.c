@@ -593,11 +593,24 @@ static void create_swapchain() {
 		swapchain_info.compositeAlpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
 	}
 
+	VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
+	if (!window_vsync) {
+		for (uint32_t i = 0; i < present_mode_count; ++i) {
+			if (present_modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+				present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+				break;
+			}
+			if (present_modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) {
+				present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+			}
+		}
+	}
+
 	swapchain_info.imageArrayLayers      = 1;
 	swapchain_info.imageSharingMode      = VK_SHARING_MODE_EXCLUSIVE;
 	swapchain_info.queueFamilyIndexCount = 0;
 	swapchain_info.pQueueFamilyIndices   = NULL;
-	swapchain_info.presentMode           = window_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
+	swapchain_info.presentMode           = present_mode;
 	swapchain_info.oldSwapchain          = old_swapchain;
 	swapchain_info.clipped               = true;
 
@@ -3563,7 +3576,7 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 			    .instanceCustomIndex                    = i,
 			    .mask                                   = 0xFF,
 			    .instanceShaderBindingTableRecordOffset = 0,
-			    .flags                                  = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
+			    .flags                                  = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR,
 			    .accelerationStructureReference         = accel->impl.bottom_level_acceleration_structure_handle[instances[i].i],
 			};
 			memcpy((uint8_t *)data + i * sizeof(VkAccelerationStructureInstanceKHR), &instance, sizeof(VkAccelerationStructureInstanceKHR));
