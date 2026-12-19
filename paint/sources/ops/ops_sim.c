@@ -278,10 +278,13 @@ static void sim_cache_frame() {
 			f->part[i]    = malloc(sizeof(f32) * (1 + SIM_SPARK_SHOWN * p->spark_count));
 			f->part[i][0] = (f32)p->spark_count;
 			for (i32 k = 0; k < p->spark_count; ++k) {
-				f32 *src = &p->spark[k * SIM_SPARK_FLOATS];
-				f32 *dst = &f->part[i][1 + k * SIM_SPARK_SHOWN];
+				f32 *src     = &p->spark[k * SIM_SPARK_FLOATS];
+				f32 *dst     = &f->part[i][1 + k * SIM_SPARK_SHOWN];
 				memcpy(dst, src, sizeof(f32) * 6);
-				dst[6] = 1.0f - src[6] / src[7];
+				f32 age_norm = fminf(fmaxf(src[6] / fmaxf(src[7], 1e-4f), 0.0f), 1.0f);
+				f32 flicker  = 0.85f + 0.15f * sinf(src[6] * 26.0f + (f32)k * 2.1f);
+				// Fresh sparks glow bright golden-yellow, cooling through vivid orange to deep red embers
+				dst[6]       = (0.14f + 0.78f * powf(1.0f - age_norm, 0.85f)) * flicker;
 			}
 		}
 	}
@@ -700,11 +703,11 @@ static void sim_sparks_step(sim_part_t *p, f32 dt, bool emit) {
 			k[0]   = s->min[0] + (ci + sim_spark_random(p)) * s->cell;
 			k[1]   = s->min[1] + (cj + sim_spark_random(p)) * s->cell;
 			k[2]   = s->min[2] + (ck + sim_spark_random(p)) * s->cell;
-			k[3]   = (sim_spark_random(p) - 0.5f) * size * 2.0f;
-			k[4]   = (sim_spark_random(p) - 0.5f) * size * 2.0f;
-			k[5]   = (0.5f + sim_spark_random(p)) * size * 2.0f;
+			k[3]   = (sim_spark_random(p) - 0.5f) * size * 3.2f;
+			k[4]   = (sim_spark_random(p) - 0.5f) * size * 3.2f;
+			k[5]   = (1.4f + sim_spark_random(p) * 2.8f) * size;
 			k[6]   = 0.0f;
-			k[7]   = p->spark_life * (0.5f + sim_spark_random(p));
+			k[7]   = p->spark_life * (0.45f + sim_spark_random(p) * 1.1f);
 		}
 		p->spark_carry = fminf(p->spark_carry, 1.0f);
 	}
@@ -712,7 +715,7 @@ static void sim_sparks_step(sim_part_t *p, f32 dt, bool emit) {
 	f32       max[3]  = {s->min[0] + s->nx * s->cell, s->min[1] + s->ny * s->cell, s->min[2] + s->nz * s->cell};
 	const int steps   = 4;
 	f32       h       = dt / steps;
-	f32       drag    = fminf(4.0f * h, 1.0f);
+	f32       drag    = fminf(3.0f * h, 1.0f);
 	for (i32 i = 0; i < p->spark_count;) {
 		f32 *k   = &p->spark[i * SIM_SPARK_FLOATS];
 		bool out = false;
@@ -722,9 +725,19 @@ static void sim_sparks_step(sim_part_t *p, f32 dt, bool emit) {
 			physics_sim_sample(s, (vec4_t){k[0], k[1], k[2], 1.0f}, &air, &liquid);
 			f32 a[3] = {air.x, air.y, air.z};
 			f32 g[3] = {gravity.x, gravity.y, gravity.z};
+			// Coherent swirling thermal turbulence + air draft entrainment
+			f32 inv_s   = 3.5f / fmaxf(size, 0.05f);
+			f32 px      = k[0] * inv_s;
+			f32 py      = k[1] * inv_s;
+			f32 pz      = k[2] * inv_s - k[6] * 4.0f;
+			f32 swirl[3] = {
+			    sinf(py * 1.3f + pz * 0.9f) * cosf(px * 0.7f + k[6] * 3.1f),
+			    cosf(px * 1.3f - pz * 0.8f) * sinf(py * 0.7f + k[6] * 2.7f),
+			    0.35f + 0.5f * sinf(px * 1.1f + py * 1.1f - pz * 0.6f),
+			};
 			for (i32 d = 0; d < 3; ++d) {
-				// Light embers: the air drags them along, gravity barely shows until they leave the plume
-				k[3 + d] += (a[d] - k[3 + d]) * drag + g[d] * 0.15f * h + (sim_spark_random(p) - 0.5f) * size * 6.0f * h;
+				// Light embers: carried by hot plume + coherent swirling eddies, gentle gravity
+				k[3 + d] += (a[d] - k[3 + d]) * drag + g[d] * 0.10f * h + swirl[d] * size * 4.5f * h + (sim_spark_random(p) - 0.5f) * size * 3.0f * h;
 				k[d] += k[3 + d] * h;
 				out |= k[d] < s->min[d] || k[d] >= max[d];
 			}

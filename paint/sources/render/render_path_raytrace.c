@@ -985,12 +985,13 @@ static bool render_path_raytrace_add_volume(mesh_object_t *po, i32 g) {
 	// Record of the volume for the shader, a texel per row, see vol_record in raytrace_brute
 	f32 color[3], sigma;
 	render_path_raytrace_volume_look(po, color, &sigma);
-	f32 rec[20] = {
-	    v->min[0],     v->min[1],     v->min[2],     v->cell,     // Grid corner, cell size
-	    v->n[0],       v->n[1],       v->n[2],       0.0f,        // Cells
-	    color[0],      color[1],      color[2],      sigma,       // Smoke
-	    v->box_min[0], v->box_min[1], v->box_min[2], v->emission, // Box around the gas, flame glow
-	    v->box_max[0], v->box_max[1], v->box_max[2], 0.0f,
+	f32 sim_time = (f32)tab_timeline_selected_frame / (f32)math_max(1, tab_timeline_get_frame_rate());
+	f32 rec[20]  = {
+	     v->min[0],     v->min[1],     v->min[2],     v->cell,     // Grid corner, cell size
+	     v->n[0],       v->n[1],       v->n[2],       0.0f,        // Cells
+	     color[0],      color[1],      color[2],      sigma,       // Smoke
+	     v->box_min[0], v->box_min[1], v->box_min[2], v->emission, // Box around the gas, flame glow
+	     v->box_max[0], v->box_max[1], v->box_max[2], sim_time,
 	};
 	if (v->record == NULL || memcmp(v->record_data, rec, sizeof(rec)) != 0) {
 		if (v->record != NULL) {
