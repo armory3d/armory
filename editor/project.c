@@ -45,7 +45,14 @@ project_t *main() {
 	add_shader(project, "../paint/shaders/compute/sky.shader", "sky_transmittance", "_TRANSMITTANCE");
 	add_shader(project, "../paint/shaders/compute/sky.shader", "sky_multiscatter", "_MULTISCATTER");
 	add_shader(project, "../paint/shaders/compute/sky.shader", "sky_envmap", "_ENVMAP");
-	add_assets(project, "../paint/assets/*", "data/{name}", 0);
+	string_array_t *paint_assets = fs_readdir("../paint/assets");
+	for (int i = 0; i < paint_assets->length; ++i) {
+		char *name = paint_assets->buffer[i];
+		if (!fs_exists(string("assets/%s", name))) {
+			add_assets(project, string("../paint/assets/%s", name), "data/{name}", 0);
+		}
+	}
+	add_assets(project, "assets/*", "data/{name}", 0);
 	add_assets(project, "../paint/assets/export_presets/*", "data/export_presets/{name}", 0);
 	add_assets(project, "../paint/assets/keymap_presets/*", "data/keymap_presets/{name}", 0);
 	add_assets(project, "../paint/assets/licenses/**", "data/licenses/{name}", 0);
@@ -53,7 +60,7 @@ project_t *main() {
 	add_assets(project, "../paint/assets/meshes/*", "data/meshes/{name}", ASSET_NOEMBED);
 	add_assets(project, "../paint/assets/meshes/default/*", "data/meshes/{name}", 0); // Embed default mesh
 	add_assets(project, "../paint/assets/locale/*", "data/locale/{name}", 0);
-	add_assets(project, "../paint/assets/readme/readme.txt", "{name}", 0);
+	add_assets(project, "assets/readme/readme.txt", "{name}", 0);
 	if (with_tcc) {
 		add_define(project, "WITH_TCC");
 		if (!fs_exists("build/tinycc/libtcc.c")) {
