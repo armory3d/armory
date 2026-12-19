@@ -358,7 +358,9 @@ void import_mesh_add_mesh(raw_mesh_t *mesh) {
 	md->_->owns_arrays = true;
 
 	object_t      *parent = import_mesh_append ? NULL : g_context->paint_object->base;
-	mesh_object_t *object = scene_add_mesh_object(md, g_context->paint_object->material, parent);
+	shader_data_t *mat =
+	    import_mesh_append && g_project->_->materials->length > 0 ? g_project->_->materials->buffer[0]->data : g_context->paint_object->material;
+	mesh_object_t *object = scene_add_mesh_object(md, mat, parent);
 	object->base->name    = mesh->name;
 
 	// Ensure unique names
@@ -372,6 +374,10 @@ void import_mesh_add_mesh(raw_mesh_t *mesh) {
 	tab_stages_add_object(object->base->name);
 	if (import_mesh_append && import_mesh_appended == NULL) {
 		import_mesh_appended = object;
+	}
+	if (import_mesh_append && g_config->tools == TOOLS_OBJECT && g_project->_->materials->length > 0 && md->index_array->length > 0) {
+		tab_meshes_set_override_data(object, 0, tab_meshes_find_override_data(0));
+		g_project->mesh_materials = i32_array_create(0);
 	}
 
 	g_context->ddirty = 4;

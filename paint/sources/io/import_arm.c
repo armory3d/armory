@@ -984,7 +984,8 @@ static bool import_arm_run_mesh_append_from_project(project_t *project, char *pa
 			continue;
 		}
 		mesh_data_t   *md     = mesh_datas->buffer[i];
-		mesh_object_t *object = scene_add_mesh_object(md, g_context->paint_object->material, NULL);
+		shader_data_t *mat    = g_project->_->materials->length > 0 ? g_project->_->materials->buffer[0]->data : g_context->paint_object->material;
+		mesh_object_t *object = scene_add_mesh_object(md, mat, NULL);
 		object->base->name    = mesh_names->buffer[i];
 
 		if (project->mesh_transforms != NULL && i < project->mesh_transforms->length) {
@@ -1004,15 +1005,21 @@ static bool import_arm_run_mesh_append_from_project(project_t *project, char *pa
 			first = object;
 		}
 
+		bool has_override = false;
 		if (src_to_dest_mat != NULL) {
 			i32 src_mat = import_arm_mesh_material_index(project, i);
 			if (src_mat >= 0 && src_mat < src_to_dest_mat->length) {
 				i32 dest_mat = src_to_dest_mat->buffer[src_mat];
 				if (dest_mat >= 0) {
 					tab_meshes_set_override(object, dest_mat);
-					assigned = true;
+					has_override = true;
+					assigned     = true;
 				}
 			}
+		}
+		if (!has_override && g_config->tools == TOOLS_OBJECT && g_project->_->materials->length > 0 && md->index_array->length > 0) {
+			tab_meshes_set_override_data(object, 0, tab_meshes_find_override_data(0));
+			assigned = true;
 		}
 	}
 

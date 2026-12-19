@@ -1329,7 +1329,8 @@ mesh_object_t *tab_meshes_append_shape(char *mesh_name) {
 }
 
 mesh_object_t *tab_meshes_append_data(mesh_data_t *md) {
-	mesh_object_t *mo = scene_add_mesh_object(md, g_project->_->paint_objects->buffer[0]->material, NULL);
+	shader_data_t *mat = g_project->_->materials->length > 0 ? g_project->_->materials->buffer[0]->data : g_project->_->paint_objects->buffer[0]->material;
+	mesh_object_t *mo  = scene_add_mesh_object(md, mat, NULL);
 
 	// The shape stays at the scene root
 	g_project->mesh_parents = i32_array_create(0);
@@ -1340,6 +1341,11 @@ mesh_object_t *tab_meshes_append_data(mesh_data_t *md) {
 	mo->base->transform->has_dim = true; // Keeps the default 2 unit bounds, never measured
 	any_array_push(g_project->_->paint_objects, mo);
 	tab_stages_add_object(mo->base->name);
+	if (g_config->tools == TOOLS_OBJECT && g_project->_->materials->length > 0 && md->index_array->length > 0) {
+		tab_meshes_set_override_data(mo, 0, tab_meshes_find_override_data(0));
+		g_project->mesh_materials = i32_array_create(0);
+		ui_dock_redraw(TAB_AREA_SIDEBAR0);
+	}
 	g_context->paint_object = mo;
 	sculpt_sync_objects();
 	ops_mesh_merge(NULL);

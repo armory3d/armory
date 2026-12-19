@@ -12,14 +12,41 @@ extern int plugins_split_by;
 
 extern bool plugins_import_textures;
 
+static void project_import_mesh_box_import() {
+	ui_box_hide();
+
+#if defined(IRON_ANDROID) || defined(IRON_IOS)
+	console_toast(tr("Importing mesh"));
+#endif
+
+	import_mesh_run(_project_import_mesh_box_path, _project_import_mesh_box_clear_layers, _project_import_mesh_box_replace_existing,
+	                _project_import_mesh_box_keep_camera);
+	if (_project_import_mesh_box_done != NULL) {
+		_project_import_mesh_box_done();
+	}
+}
+
+static void project_import_mesh_box_append() {
+	ui_box_hide();
+
+#if defined(IRON_ANDROID) || defined(IRON_IOS)
+	console_toast(tr("Importing mesh"));
+#endif
+
+	i32 first = g_project->_->paint_objects->length;
+	import_mesh_run(_project_import_mesh_box_path, _project_import_mesh_box_clear_layers, false, _project_import_mesh_box_keep_camera);
+	if (g_project->_->paint_objects->length > first) {
+		import_mesh_finish_import(NULL);
+	}
+	if (_project_import_mesh_box_done != NULL) {
+		_project_import_mesh_box_done();
+	}
+}
+
 void project_import_mesh_box_menu() {
-	if (ui_menu_button(tr("Append"), "", ICON_CHECK)) {
-		ui_box_hide();
-		i32 first = g_project->_->paint_objects->length;
-		import_mesh_run(_project_import_mesh_box_path, _project_import_mesh_box_clear_layers, false, _project_import_mesh_box_keep_camera);
-		if (g_project->_->paint_objects->length > first) {
-			import_mesh_finish_import(NULL);
-		}
+	bool append_default = g_config->tools == TOOLS_OBJECT;
+	if (ui_menu_button(append_default ? tr("Import") : tr("Append"), "", ICON_CHECK)) {
+		append_default ? project_import_mesh_box_import() : project_import_mesh_box_append();
 	}
 	if (ui_menu_button(tr("Help"), "", ICON_HELP)) {
 		iron_load_url("https://github.com/armory3d/armorpaint_web/blob/main/manual.md#faq");
@@ -27,11 +54,7 @@ void project_import_mesh_box_menu() {
 }
 
 void project_import_mesh_box_draw() {
-	char *path             = _project_import_mesh_box_path;
-	bool  replace_existing = _project_import_mesh_box_replace_existing;
-	bool  clear_layers     = _project_import_mesh_box_clear_layers;
-	bool  keep_camera      = _project_import_mesh_box_keep_camera;
-	void (*done)(void)     = _project_import_mesh_box_done;
+	char *path = _project_import_mesh_box_path;
 
 	if (path_has_ext(path, "obj") || path_has_ext(path, "fbx")) {
 		string_array_t *split_by_combo = any_array_create_from_raw_tmp(
@@ -83,17 +106,9 @@ void project_import_mesh_box_draw() {
 	if (ui_icon_button(tr("Cancel"), ICON_CLOSE, UI_ALIGN_CENTER) && !ui_menu_show) {
 		ui_box_hide();
 	}
-	if ((ui_icon_button(tr("Import"), ICON_CHECK, UI_ALIGN_CENTER) || g_ui->is_return_down) && !ui_menu_show) {
-		ui_box_hide();
-
-#if defined(IRON_ANDROID) || defined(IRON_IOS)
-		console_toast(tr("Importing mesh"));
-#endif
-
-		import_mesh_run(path, clear_layers, replace_existing, keep_camera);
-		if (done != NULL) {
-			done();
-		}
+	bool append_default = g_config->tools == TOOLS_OBJECT;
+	if ((ui_icon_button(append_default ? tr("Append") : tr("Import"), ICON_CHECK, UI_ALIGN_CENTER) || g_ui->is_return_down) && !ui_menu_show) {
+		append_default ? project_import_mesh_box_append() : project_import_mesh_box_import();
 	}
 	if (ui_icon_button("", ICON_CHEVRON_DOWN, UI_ALIGN_CENTER)) {
 		ui_menu_draw(&project_import_mesh_box_menu, -1, -1);
