@@ -56,7 +56,13 @@ project_t *main() {
 	if (with_tcc) {
 		add_define(project, "WITH_TCC");
 		if (!fs_exists("build/tinycc/libtcc.c")) {
-			os_popen(string("unzip -qo %s/../base/tools/tcc/src.zip -d %s/build", flags->dirname, flags->dirname));
+			fs_ensuredir("build");
+			if (platform == PLATFORM_WINDOWS) {
+				os_popen(string("tar -xf %s/../base/tools/tcc/src.zip -C %s/build", flags->dirname, flags->dirname));
+			}
+			else {
+				os_popen(string("unzip -qo %s/../base/tools/tcc/src.zip -d %s/build", flags->dirname, flags->dirname));
+			}
 			fs_writefile("build/tinycc/config.h", "#define TCC_VERSION \"0.9.28rc\"\n#define CONFIG_TCC_PREDEFS 1\n");
 			fs_writefile("build/tinycc/tccdefs_.h", "\"\"\n");
 		}
