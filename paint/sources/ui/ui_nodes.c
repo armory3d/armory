@@ -929,6 +929,8 @@ void ui_nodes_update(void *_) {
 				_ui_nodes_context_x = ui_nodes_get_node_x();
 				_ui_nodes_context_y = ui_nodes_get_node_y();
 				ui_nodes_add_frame(NULL);
+				g_ui->is_key_pressed = false; // The shortcut key is not typed into the label
+				g_ui->key_char       = 0;
 			}
 
 			if (keymap_shortcut(any_map_get(g_keymap, "view_reset"), SHORTCUT_TYPE_STARTED)) {

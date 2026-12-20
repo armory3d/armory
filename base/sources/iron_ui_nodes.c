@@ -2164,6 +2164,9 @@ ui_node_t *ui_frame_add(ui_nodes_t *nodes, ui_node_canvas_t *canvas, float x, fl
 	ui_frame_join(canvas, f, ids, count);
 	nodes->nodes_selected_id->length = 0;
 	i32_array_push(nodes->nodes_selected_id, f->id);
+	ui_frame_canvas_switched(canvas);
+	ui_frame_edit_id    = f->id;
+	ui_frame_edit_start = true;
 	return f;
 }
 
