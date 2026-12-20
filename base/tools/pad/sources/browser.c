@@ -47,6 +47,8 @@ typedef struct editor_undo {
 	i32   col;
 } editor_undo_t;
 
+typedef struct image_doc image_doc_t;
+
 typedef struct editor_buffer {
 	char          *path;
 	char          *text;
@@ -56,10 +58,11 @@ typedef struct editor_buffer {
 	bool           tabs;      // File is indented with tabs
 	any_map_t     *tab_lines; // Lines as loaded, by their text with tabs expanded
 	bool           crlf;
-	i64            time;  // Modification time of the file when loaded or saved
-	bool           diff;  // Read-only git diff of the file at path
-	i32            caret; // Line of the caret in the diff, -1 when not placed
-	gpu_texture_t *image; // Picture shown instead of the text
+	i64            time;      // Modification time of the file when loaded or saved
+	bool           diff;      // Read-only git diff of the file at path
+	i32            caret;     // Line of the caret in the diff, -1 when not placed
+	gpu_texture_t *image;     // Picture shown instead of the text
+	image_doc_t   *image_doc; // Pixels and editing state of the picture
 	editor_undo_t  undo[EDITOR_UNDO_MAX];
 	editor_undo_t  redo[EDITOR_UNDO_MAX];
 	i32            undo_count;
@@ -81,6 +84,11 @@ void             editor_save_all();
 bool             editor_changed_on_disk();
 static void      editor_set_current(editor_buffer_t *b);
 void             editor_free_buffer(editor_buffer_t *b);
+bool             image_open(editor_buffer_t *b, char *path);
+void             image_free(editor_buffer_t *b);
+bool             image_is_modified(editor_buffer_t *b);
+void             image_save(editor_buffer_t *b);
+void             image_render(editor_buffer_t *b, i32 w, i32 h);
 
 static browser_node_t *browser_find(any_array_t *nodes, char *name) {
 	if (nodes == NULL) {

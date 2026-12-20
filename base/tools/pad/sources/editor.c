@@ -88,7 +88,13 @@ static void editor_draw_coloring(char *text, char *rest, f32 x, f32 y) {
 }
 
 bool editor_is_modified(editor_buffer_t *b) {
-	return b != NULL && !b->diff && !string_equals(b->text, b->saved);
+	if (b == NULL || b->diff) {
+		return false;
+	}
+	if (b->image != NULL) {
+		return image_is_modified(b);
+	}
+	return !string_equals(b->text, b->saved);
 }
 
 // The text area holds a line in a fixed buffer
@@ -156,7 +162,7 @@ void editor_save_buffer(editor_buffer_t *b);
 
 // Unsaved changes are written when the file is closed or left for another one
 void editor_autosave() {
-	if (editor_is_modified(editor_current)) {
+	if (editor_current != NULL && editor_current->image == NULL && editor_is_modified(editor_current)) {
 		editor_save_buffer(editor_current);
 		pad_saved(editor_current->path);
 	}
@@ -185,9 +191,7 @@ void editor_free_buffer(editor_buffer_t *b) {
 	if (b == editor_last) {
 		editor_last = NULL;
 	}
-	if (b->image != NULL) {
-		gpu_delete_texture(b->image);
-	}
+	image_free(b);
 	if (b->saved != b->text) { // Diff has a single text
 		free(b->saved);
 	}
@@ -297,24 +301,14 @@ bool editor_is_image(char *path) {
 
 // Shows the picture, the buffer is not kept with the opened files
 static void editor_open_image(char *path) {
-	buffer_t           *blob = iron_load_blob(path);
-	iron_image_pixels_t pixels;
-	bool                decoded = blob != NULL && iron_decode_image(blob, path, &pixels);
-	if (blob != NULL) {
-		iron_delete_blob(blob);
-	}
-	if (!decoded) {
-		return;
-	}
-	if (pixels.width > 16384 || pixels.height > 16384) { // Texture size limit
-		free(pixels.data);
-		return;
-	}
 	editor_buffer_t *b = calloc(1, sizeof(editor_buffer_t));
-	b->path            = string_copy(path);
-	b->text            = string_copy("");
-	b->saved           = string_copy("");
-	b->image           = gpu_create_texture_from_pixels(&pixels);
+	if (!image_open(b, path)) {
+		free(b);
+		return;
+	}
+	b->path  = string_copy(path);
+	b->text  = string_copy("");
+	b->saved = string_copy("");
 	editor_set_current(b);
 	pad_save_config();
 }
@@ -571,7 +565,11 @@ void editor_save_buffer(editor_buffer_t *b) {
 }
 
 void editor_save() {
-	if (editor_current != NULL && !editor_current->diff && editor_current->image == NULL) {
+	if (editor_current != NULL && editor_current->image != NULL) {
+		image_save(editor_current);
+		return;
+	}
+	if (editor_current != NULL && !editor_current->diff) {
 		editor_save_buffer(editor_current);
 	}
 }
@@ -1114,28 +1112,9 @@ void editor_render(i32 x, i32 y, i32 w, i32 h) {
 		return;
 	}
 
-	// Picture, scaled down to fit the panel
+	// Picture viewer and editor
 	if (editor_current->image != NULL) {
-		gpu_texture_t *image = editor_current->image;
-		f32            pad   = 16 * UI_SCALE();
-		f32            scale = 1.0;
-		if (image->width * scale > w - pad * 2) {
-			scale = (w - pad * 2) / image->width;
-		}
-		f32 label_h = UI_ELEMENT_H() + UI_ELEMENT_OFFSET(); // Size is shown below the picture
-		if (image->height * scale > h - pad * 2 - label_h) {
-			scale = (h - pad * 2 - label_h) / image->height;
-		}
-		f32 iw                     = math_floor(image->width * scale);
-		f32 ih                     = math_floor(image->height * scale);
-		f32 iy                     = math_floor((h - label_h - ih) / 2.0);
-		editor_hwnd->scroll_offset = 0;
-		draw_set_color(0xffffffff);
-		draw_scaled_image(image, math_floor((w - iw) / 2.0), iy, iw, ih);
-		g_ui->_y = iy + ih + UI_ELEMENT_OFFSET();
-		pad_fade_begin();
-		ui_text(string_tmp("%d x %d", image->width, image->height), UI_ALIGN_CENTER, 0x00000000);
-		pad_fade_end();
+		image_render(editor_current, w, h);
 		return;
 	}
 

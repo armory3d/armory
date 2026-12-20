@@ -133,6 +133,7 @@ void pad_fade_end() {
 #include "build.c"
 #include "editor.c"
 #include "git.c"
+#include "image.c"
 #include "picker.c"
 #include "search.c"
 #include "terminal.c"
@@ -443,6 +444,11 @@ static void pad_update_input() {
 		pad_saved(editor_current != NULL ? editor_current->path : "");
 		g_ui->is_key_pressed = false; // Consume so the editor ignores ctrl+s
 		g_ui->key_code       = 0;
+	}
+	else if (editor_current != NULL && editor_current->image != NULL && g_ui->text_selected_id == 0 && !g_ui->is_ctrl_down && !g_ui->is_alt_down &&
+	         (g_ui->key_code == KEY_CODE_LEFT || g_ui->key_code == KEY_CODE_RIGHT)) {
+		image_open_adjacent(editor_current, g_ui->key_code == KEY_CODE_RIGHT ? 1 : -1);
+		g_ui->is_key_pressed = false;
 	}
 }
 
