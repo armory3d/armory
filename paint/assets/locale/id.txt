@@ -277,6 +277,7 @@ Masker Isi
 Mode Isi
 Filter
 Filter Tekstur
+
 Rata
 Ratakan
 Kurva Float
@@ -473,6 +474,7 @@ Tema Baru
 Masker Putih Baru
 Berikutnya
 Tidak
+
 Tidak ada respons
 Node
 Pratinjau Node
@@ -584,6 +586,9 @@ Acak
 Keacakan
 Rentang
 Rasio
+
+
+
 Terbaru
 Ulangi {step}
 Refleksikan
@@ -652,6 +657,7 @@ Pilih yang Tersembunyi
 Pilih Material
 Pilih yang Terlihat
 Dipilih
+
 Sensitivitas
 Pisah Warna
 Pisah Vektor

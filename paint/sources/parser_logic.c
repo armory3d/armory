@@ -211,7 +211,8 @@ ui_node_t_array_t *parser_logic_get_root_nodes(ui_node_canvas_t *node_group) {
 void parser_logic_parse(ui_node_canvas_t *canvas) {
 	parser_logic_nodes = canvas->nodes;
 
-	parser_logic_links = canvas->links;
+	parser_logic_links = any_array_create_from_raw((void *[]){}, 0);
+	sender_receiver_resolved_links(canvas->nodes, canvas->links, parser_logic_links);
 
 	parser_logic_parsed_nodes = any_array_create_from_raw((void *[]){}, 0);
 
