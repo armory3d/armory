@@ -7,7 +7,7 @@ static void editor_config_default(config_t *c) {
 	c->tools         = TOOLS_OBJECT;
 	c->viewport_mode = VIEWPORT_MODE_PATH_TRACE;
 
-	i32 status_h = floorf((c->large_asset_previews ? 280 : 240) * c->window_scale);
+	i32 status_h = floorf((c->large_asset_previews ? 283 : 243) * c->window_scale);
 	i32 nodes_w  = floorf((c->window_w - floorf(36 * c->window_scale)) * 0.515);
 	i32 nodes_h  = floorf((c->window_h - status_h) / 2.0);
 
