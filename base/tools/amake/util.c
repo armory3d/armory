@@ -225,8 +225,8 @@ bool path_isabs(char *p) {
 }
 
 static char *_path_resolve(char *base, char *relative) {
-	any_array_t *stack = string_split(base, "/");
-	any_array_t *parts = string_split(relative, "/");
+	any_array_t *stack = string_split(path_slashes(base), "/");
+	any_array_t *parts = string_split(path_slashes(relative), "/");
 	for (int i = 0; i < parts->length; ++i) {
 		if (strcmp(parts->buffer[i], ".") == 0) {
 			continue;
