@@ -1767,6 +1767,8 @@ static void tab_timeline_capture_end() {
 	if (viewport_recording) {
 		viewport_capture_video_end();
 	}
+	i32 t = (i32)(iron_time() - viewport_video_start);
+	console_info(string_tmp("%s %02d:%02d", tr("Video captured in"), t / 60, t % 60));
 	if (tab_timeline_capture_camera) {
 		// Camera keys off again and back to the editor view
 		tab_timeline_capture_camera           = false;
