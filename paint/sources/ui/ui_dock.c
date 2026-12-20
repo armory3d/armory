@@ -887,7 +887,11 @@ bool ui_dock_status_minimized() {
 }
 
 i32 ui_dock_status_expanded_h(bool large) {
+#ifdef IS_EDITOR
+	return math_floor((large ? 283 : 243) * g_config->window_scale);
+#else
 	return math_floor((large ? 280 : 240) * g_config->window_scale);
+#endif
 }
 
 void ui_base_toggle_browser() {
