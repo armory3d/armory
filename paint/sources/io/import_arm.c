@@ -1338,6 +1338,10 @@ void import_arm_run_project(char *path) {
 		g_project->envmap = path_normalize(g_project->envmap);
 	}
 
+	render_path_raytrace_fog_density = g_project->fog_density;
+	render_path_raytrace_fog_color   = (u32)g_project->fog_color;
+	render_path_raytrace_dof         = g_project->camera_dof;
+
 	if (g_project->camera_world != NULL) {
 		scene_camera->base->transform->local = mat4_from_f32_array(g_project->camera_world, 0);
 		transform_decompose(scene_camera->base->transform);

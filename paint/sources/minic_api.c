@@ -951,10 +951,13 @@ void minic_register_builtins() {
 	MINIC_O(assets, string_array_t);
 	MINIC_I(is_bgra);
 	MINIC_S(envmap);
+	MINIC_F(fog_density);
+	MINIC_I(fog_color);
 	MINIC_F(camera_fov);
 	MINIC_F(camera_near);
 	MINIC_F(camera_far);
 	MINIC_B(camera_frustum_culling);
+	MINIC_F(camera_dof);
 	MINIC_O(camera_world, f32_array_t);
 	MINIC_O(camera_origin, f32_array_t);
 	MINIC_P(swatches);

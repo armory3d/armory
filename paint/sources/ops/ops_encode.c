@@ -213,7 +213,7 @@ buffer_t *ops_encode_project(project_t *raw) {
 	encoded->capacity = size;
 
 	armpack_encode_start(encoded->buffer);
-	armpack_encode_map(47);
+	armpack_encode_map(50);
 
 	armpack_encode_string("version");
 	armpack_encode_string(raw->version);
@@ -243,6 +243,10 @@ buffer_t *ops_encode_project(project_t *raw) {
 	armpack_encode_f32(raw->envmap_angle);
 	armpack_encode_string("envmap_blur");
 	armpack_encode_bool(raw->envmap_blur);
+	armpack_encode_string("fog_density");
+	armpack_encode_f32(raw->fog_density);
+	armpack_encode_string("fog_color");
+	armpack_encode_i32(raw->fog_color);
 	armpack_encode_string("camera_world");
 	armpack_encode_array_f32(raw->camera_world);
 	armpack_encode_string("camera_origin");
@@ -255,6 +259,8 @@ buffer_t *ops_encode_project(project_t *raw) {
 	armpack_encode_f32(raw->camera_far);
 	armpack_encode_string("camera_frustum_culling");
 	armpack_encode_bool(raw->camera_frustum_culling);
+	armpack_encode_string("camera_dof");
+	armpack_encode_f32(raw->camera_dof);
 	armpack_encode_string("swatches");
 	if (raw->swatches != NULL) {
 		armpack_encode_array(raw->swatches->length);

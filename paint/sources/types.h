@@ -717,12 +717,15 @@ typedef struct project {
 	f32                                          envmap_strength;
 	f32                                          envmap_angle;
 	bool                                         envmap_blur;
+	f32                                          fog_density;
+	i32                                          fog_color;
 	struct f32_array                            *camera_world;
 	struct f32_array                            *camera_origin;
 	f32                                          camera_fov;
 	f32                                          camera_near;
 	f32                                          camera_far;
 	bool                                         camera_frustum_culling;
+	f32                                          camera_dof;
 	struct swatch_color_t_array                 *swatches;
 	struct ui_node_canvas_t_array               *brush_nodes;
 	struct buffer_t_array                       *brush_icons;
