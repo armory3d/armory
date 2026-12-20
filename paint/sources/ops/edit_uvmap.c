@@ -112,7 +112,7 @@ void edit_uvmap_update() {
 			ops_uv_trianglemap_cached = false;
 			ops_uv_seammap_cached     = false;
 			ops_uv_dilatemap_cached   = false;
-			ui_view2d_hwnd->redraws    = 2;
+			ui_view2d_hwnd->redraws   = 2;
 		}
 		if (_is_box_sel) {
 			_is_box_sel             = false;

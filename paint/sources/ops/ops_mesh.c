@@ -174,8 +174,8 @@ i32 ops_mesh_udim_tile(char *name) {
 
 static void _ops_mesh_udim_build_tiles() {
 	mesh_object_t_array_t *paint_objects = g_project->_->paint_objects;
-	ops_mesh_udim_tile_count            = 0;
-	ops_mesh_udim_tiles_spent           = false;
+	ops_mesh_udim_tile_count             = 0;
+	ops_mesh_udim_tiles_spent            = false;
 	for (i32 i = 0; i < paint_objects->length; ++i) {
 		i32 id = ops_mesh_udim_tile(paint_objects->buffer[i]->base->name);
 		if (id < 0) {
@@ -412,7 +412,7 @@ typedef struct {
 } ops_mesh_merge_job_t;
 
 static void ops_mesh_merge_worker(void *param) {
-	ops_mesh_merge_job_t *job      = param;
+	ops_mesh_merge_job_t  *job      = param;
 	mesh_object_t_array_t *pos_objs = job->paint_objects;
 	size_t                 voff = 0, ioff = 0;
 	for (i32 i = 0; i < pos_objs->length; ++i) {
@@ -523,7 +523,7 @@ static mesh_data_t *ops_mesh_build_merged_data(mesh_object_t_array_t *paint_obje
 			threads = OPS_MESH_MERGE_MAX_THREADS;
 		}
 		ops_mesh_merge_job_t jobs[OPS_MESH_MERGE_MAX_THREADS];
-		iron_thread_t         workers[OPS_MESH_MERGE_MAX_THREADS];
+		iron_thread_t        workers[OPS_MESH_MERGE_MAX_THREADS];
 		for (int ti = 0; ti < threads; ++ti) {
 			jobs[ti] = (ops_mesh_merge_job_t){
 			    paint_objects,
@@ -777,7 +777,7 @@ void ops_mesh_transform_changed() {
 
 void ops_mesh_visibility_changed() {
 	if (base_player) {
-		ops_mesh_merged_stale     = true;
+		ops_mesh_merged_stale      = true;
 		render_path_raytrace_ready = false;
 		g_context->ddirty          = 2;
 		return;
@@ -789,7 +789,7 @@ void ops_mesh_visibility_changed() {
 	ops_uv_trianglemap_cached = false;
 	ops_uv_seammap_cached     = false;
 	ops_uv_dilatemap_cached   = false;
-	g_context->ddirty          = 2;
+	g_context->ddirty         = 2;
 }
 
 // Positions are transformed from their packed values
@@ -929,7 +929,7 @@ static void ops_mesh_geometry_joined() {
 	ops_uv_trianglemap_cached = false;
 	ops_uv_seammap_cached     = false;
 	ops_uv_dilatemap_cached   = false;
-	g_context->ddirty          = 2;
+	g_context->ddirty         = 2;
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
 }
 

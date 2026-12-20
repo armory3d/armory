@@ -43,8 +43,8 @@ void ops_brush_update() {
 		if (mx < ww && mx > 0 && my < wh && my > 0) {
 
 			if (set_clone_source) {
-				g_context->clone_start_x     = mx;
-				g_context->clone_start_y     = my;
+				g_context->clone_start_x    = mx;
+				g_context->clone_start_y    = my;
 				ops_brush_clone_source_down = true;
 			}
 			else {
@@ -57,7 +57,8 @@ void ops_brush_update() {
 						g_context->last_paint_vec_y = g_context->last_paint_y;
 					}
 
-					history_push_undo = g_context->tool < TOOL_TYPE_PLUGIN && g_context->tool != TOOL_TYPE_CURSOR; // Plugin and cursor tools do not paint layers
+					history_push_undo =
+					    g_context->tool < TOOL_TYPE_PLUGIN && g_context->tool != TOOL_TYPE_CURSOR; // Plugin and cursor tools do not paint layers
 
 					if (g_context->tool == TOOL_TYPE_CLONE && g_context->clone_start_x >= 0.0) { // Clone delta
 						g_context->clone_delta_x = (g_context->clone_start_x - mx) / (float)ww;
@@ -103,7 +104,7 @@ void ops_brush_update() {
 
 	if (ops_brush_clone_source_down && !paint_down && !pen_down("tip")) {
 		ops_brush_clone_source_down = false;
-		g_context->clone_set_source  = false;
-		ui_header_handle->redraws    = 2;
+		g_context->clone_set_source = false;
+		ui_header_handle->redraws   = 2;
 	}
 }

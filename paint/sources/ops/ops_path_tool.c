@@ -442,7 +442,7 @@ static void _path_tool_sync() {
 			_path_tool_active = -1;
 		}
 		_path_tool_radius         = data->buffer[1];
-		ops_path_tool_radius     = _path_tool_radius;
+		ops_path_tool_radius      = _path_tool_radius;
 		ui_header_handle->redraws = 2;
 	}
 	if (_path_tool_active >= _path_tool_count) {

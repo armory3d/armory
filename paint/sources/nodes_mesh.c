@@ -833,12 +833,12 @@ static mesh_data_t *nodes_mesh_eval(mesh_nodes_t *slot, mesh_object_t *o, mesh_d
 	}
 
 	if (reuse != NULL && !nodes_mesh_eval_unwrap && reuse->vertex_arrays->length == 3) {
-		i16_array_t *va0      = reuse->vertex_arrays->buffer[0]->values;
-		i16_array_t *va1      = reuse->vertex_arrays->buffer[1]->values;
-		i16_array_t *va2      = reuse->vertex_arrays->buffer[2]->values;
-		u32_array_t *inda     = reuse->index_array;
-		bool         same_top = va0->length == g->vertex_count * 4 && inda->length == g->index_count &&
-		                        memcmp(inda->buffer, g->ind, (size_t)g->index_count * sizeof(u32)) == 0;
+		i16_array_t *va0  = reuse->vertex_arrays->buffer[0]->values;
+		i16_array_t *va1  = reuse->vertex_arrays->buffer[1]->values;
+		i16_array_t *va2  = reuse->vertex_arrays->buffer[2]->values;
+		u32_array_t *inda = reuse->index_array;
+		bool         same_top =
+		    va0->length == g->vertex_count * 4 && inda->length == g->index_count && memcmp(inda->buffer, g->ind, (size_t)g->index_count * sizeof(u32)) == 0;
 #ifdef IRON_VULKAN
 		bool can_reuse = true;
 #else
@@ -869,12 +869,12 @@ static mesh_data_t *nodes_mesh_eval(mesh_nodes_t *slot, mesh_object_t *o, mesh_d
 					inda->buffer   = realloc(inda->buffer, cap * sizeof(u32));
 					inda->capacity = cap;
 				}
-				va0->length                     = need_v4;
-				va1->length                     = need_v2;
-				va2->length                     = need_v2;
-				inda->length                    = need_i;
-				reuse->_->vertex_buffer->count  = (u32)g->vertex_count;
-				reuse->_->index_buffer->count   = (u32)g->index_count;
+				va0->length                    = need_v4;
+				va1->length                    = need_v2;
+				va2->length                    = need_v2;
+				inda->length                   = need_i;
+				reuse->_->vertex_buffer->count = (u32)g->vertex_count;
+				reuse->_->index_buffer->count  = (u32)g->index_count;
 				memcpy(inda->buffer, g->ind, need_i * sizeof(u32));
 			}
 			free(reuse->_->chunk_bounds);
@@ -1274,8 +1274,8 @@ void nodes_mesh_apply_modifier(mesh_object_t *o) {
 	if (nodes_mesh_modifier_canvas == NULL || o->data->index_array->length == 0) {
 		return;
 	}
-	mesh_data_t *old  = o->data;
-	mesh_nodes_t temp = {.uid = o->base->uid, .canvas = nodes_mesh_modifier_canvas, .input = old, .output = old};
+	mesh_data_t *old    = o->data;
+	mesh_nodes_t temp   = {.uid = o->base->uid, .canvas = nodes_mesh_modifier_canvas, .input = old, .output = old};
 	bool         reused = false;
 	mesh_data_t *out    = nodes_mesh_eval(&temp, o, NULL, &reused);
 	if (out == NULL) {

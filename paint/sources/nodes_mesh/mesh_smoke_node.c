@@ -105,12 +105,18 @@ mesh_geo_t *mesh_smoke_shell(physics_sim_t *sm, u8 *density, f32 level, i32 smoo
 			i32 row = sm->nx * (j + sm->ny * k);
 			for (i32 i = 0; i < sm->nx; ++i) {
 				if (density[row + i] > 0) {
-					if (i < lo[0]) lo[0] = i;
-					if (j < lo[1]) lo[1] = j;
-					if (k < lo[2]) lo[2] = k;
-					if (i > hi[0]) hi[0] = i;
-					if (j > hi[1]) hi[1] = j;
-					if (k > hi[2]) hi[2] = k;
+					if (i < lo[0])
+						lo[0] = i;
+					if (j < lo[1])
+						lo[1] = j;
+					if (k < lo[2])
+						lo[2] = k;
+					if (i > hi[0])
+						hi[0] = i;
+					if (j > hi[1])
+						hi[1] = j;
+					if (k > hi[2])
+						hi[2] = k;
 				}
 			}
 		}
@@ -148,16 +154,15 @@ mesh_geo_t *mesh_volume_proxy(mesh_volume_t *v) {
 	if (v == NULL || v->box_max[0] <= v->box_min[0]) {
 		return ops_geo_create(0, 0);
 	}
-	mesh_geo_t *g    = ops_geo_create(8, 36);
-	f32        *mn   = v->box_min;
-	f32        *mx   = v->box_max;
+	mesh_geo_t *g       = ops_geo_create(8, 36);
+	f32        *mn      = v->box_min;
+	f32        *mx      = v->box_max;
 	f32         p[8][3] = {
 	    {mn[0], mn[1], mn[2]}, {mx[0], mn[1], mn[2]}, {mx[0], mx[1], mn[2]}, {mn[0], mx[1], mn[2]},
 	    {mn[0], mn[1], mx[2]}, {mx[0], mn[1], mx[2]}, {mx[0], mx[1], mx[2]}, {mn[0], mx[1], mx[2]},
 	};
 	static const u32 ind[36] = {
-	    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
-	    2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
+	    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5,
 	};
 	for (i32 i = 0; i < 8; ++i) {
 		g->pos[i * 3]     = p[i][0];

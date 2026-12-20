@@ -2643,7 +2643,7 @@ void script_clip_rotate_bone(object_t *o, i32 bone, vec4_t axis, f32 angle) {
 		return;
 	}
 	mesh_object_t       *mo = o->ext;
-	mesh_data_runtime_t *rt = mo->data->_ ;
+	mesh_data_runtime_t *rt = mo->data->_;
 	if (rt->skin_blob == NULL) {
 		return;
 	}
@@ -2656,8 +2656,8 @@ void script_clip_rotate_bone(object_t *o, i32 bone, vec4_t axis, f32 angle) {
 	}
 	for (i32 i = 0; i < rt->skin_rot_count; ++i) {
 		if (rt->skin_rots[i].bone == bone) {
-			if (fabsf(rt->skin_rots[i].ax - axis.x) > 1e-6f || fabsf(rt->skin_rots[i].ay - axis.y) > 1e-6f ||
-			    fabsf(rt->skin_rots[i].az - axis.z) > 1e-6f || fabsf(rt->skin_rots[i].angle - angle) > 1e-6f) {
+			if (fabsf(rt->skin_rots[i].ax - axis.x) > 1e-6f || fabsf(rt->skin_rots[i].ay - axis.y) > 1e-6f || fabsf(rt->skin_rots[i].az - axis.z) > 1e-6f ||
+			    fabsf(rt->skin_rots[i].angle - angle) > 1e-6f) {
 				rt->skin_rots[i].ax    = axis.x;
 				rt->skin_rots[i].ay    = axis.y;
 				rt->skin_rots[i].az    = axis.z;
@@ -2683,7 +2683,7 @@ mat4_t script_clip_get_bone_mat(object_t *o, i32 bone) {
 		return mat4_identity();
 	}
 	mesh_object_t       *mo    = o->ext;
-	mesh_data_runtime_t *rt    = mo->data->_ ;
+	mesh_data_runtime_t *rt    = mo->data->_;
 	i32                  frame = rt->skin_frame >= 0 ? rt->skin_frame : 0;
 	return ops_skin_bone_mat(rt->skin_blob, frame, bone, rt->skin_rots, rt->skin_rot_count);
 }

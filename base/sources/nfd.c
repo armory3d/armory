@@ -219,10 +219,10 @@ static bool nfd_dbus_load(void) {
 	if (lib == NULL) {
 		return false;
 	}
-#define LOAD_DBUS_SYM(fn)                              \
-	*(void **)(&p_##fn) = dlsym(lib, #fn);             \
-	if (p_##fn == NULL) {                              \
-		return false;                                  \
+#define LOAD_DBUS_SYM(fn)                  \
+	*(void **)(&p_##fn) = dlsym(lib, #fn); \
+	if (p_##fn == NULL) {                  \
+		return false;                      \
 	}
 	LOAD_DBUS_SYM(dbus_error_init)
 	LOAD_DBUS_SYM(dbus_error_is_set)
@@ -551,7 +551,8 @@ static nfdresult_t portal_file_dialog(const char *method, const char *title, con
 		return NFD_ERROR;
 	}
 
-	DBusMessage *msg = p_dbus_message_new_method_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser", method);
+	DBusMessage *msg =
+	    p_dbus_message_new_method_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser", method);
 	if (msg == NULL) {
 		NFDi_SetError("Failed to create D-Bus message");
 		p_dbus_connection_close(conn);

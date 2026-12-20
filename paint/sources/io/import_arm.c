@@ -535,11 +535,11 @@ static void import_arm_upload_layer_job(import_arm_layer_job_t *job, uint8_t *pi
 	buffer_t       b    = {.buffer = pixels, .length = job->size, .capacity = job->size};
 	gpu_texture_t *temp = gpu_create_texture_from_bytes_raw(&b, job->res, job->res, job->format);
 	draw_begin(job->target, false, 0);
-	gpu_pipeline_t *pipe = job->target->format == GPU_TEXTURE_FORMAT_RGBA128 ? pipes_copy128
-	                     : job->target->format == GPU_TEXTURE_FORMAT_RGBA64  ? pipes_copy64
-	                     : job->target->format == GPU_TEXTURE_FORMAT_R8      ? pipes_copy8
-	                     : g_project->is_bgra                                ? pipes_copy_bgra
-	                                                                         : pipes_copy;
+	gpu_pipeline_t *pipe = job->target->format == GPU_TEXTURE_FORMAT_RGBA128  ? pipes_copy128
+	                       : job->target->format == GPU_TEXTURE_FORMAT_RGBA64 ? pipes_copy64
+	                       : job->target->format == GPU_TEXTURE_FORMAT_R8     ? pipes_copy8
+	                       : g_project->is_bgra                               ? pipes_copy_bgra
+	                                                                          : pipes_copy;
 	draw_set_pipeline(pipe);
 	draw_image(temp, 0, 0);
 	draw_set_pipeline(NULL);
@@ -1105,7 +1105,7 @@ static bool import_arm_run_mesh_append_from_project(project_t *project, char *pa
 	ops_uv_trianglemap_cached = false;
 	ops_uv_seammap_cached     = false;
 	ops_uv_dilatemap_cached   = false;
-	g_context->ddirty          = 4;
+	g_context->ddirty         = 4;
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	return true;
 }
@@ -1274,7 +1274,7 @@ void import_arm_run_project(char *path) {
 	}
 	import_arm_progress_unpacked = 0;
 
-	void *old_project_blob  = NULL;
+	void *old_project_blob = NULL;
 	if (!import_as_mesh) {
 		old_project_blob        = import_arm_project_blob;
 		import_arm_project_blob = NULL;
@@ -1507,8 +1507,8 @@ void import_arm_run_project(char *path) {
 	}
 	armpack_free(old_project_blob);
 	import_arm_free_blobs();
-	import_arm_project_blob = project_blob;
-	g_project->_->layers    = any_array_create_from_raw((void *[]){}, 0);
+	import_arm_project_blob             = project_blob;
+	g_project->_->layers                = any_array_create_from_raw((void *[]){}, 0);
 	i32                     layer_count = g_project->layer_datas->length;
 	import_arm_layer_job_t *layer_jobs  = calloc(layer_count > 0 ? layer_count * 4 : 1, sizeof(import_arm_layer_job_t));
 	i32                     job_count   = 0;

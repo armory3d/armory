@@ -1052,7 +1052,7 @@ void tab_meshes_draw_context_menu() {
 		ops_uv_trianglemap_cached = false;
 		ops_uv_seammap_cached     = false;
 		ops_uv_dilatemap_cached   = false;
-		g_context->ddirty          = 2;
+		g_context->ddirty         = 2;
 		return;
 	}
 	if (ui_menu_button(tr("Edit Script"), "", ICON_EDIT)) {

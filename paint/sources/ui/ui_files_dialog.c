@@ -1,11 +1,11 @@
 
 #include "../global.h"
 
-static char           *_ui_files_dialog_path             = NULL;
-static char           *_ui_files_dialog_filename         = NULL;
-static char           *_ui_files_dialog_filters          = NULL;
-static bool            _ui_files_dialog_is_save          = false;
-static void          (*_ui_files_dialog_done)(char *)    = NULL;
+static char *_ui_files_dialog_path                       = NULL;
+static char *_ui_files_dialog_filename                   = NULL;
+static char *_ui_files_dialog_filters                    = NULL;
+static bool  _ui_files_dialog_is_save                    = false;
+static void (*_ui_files_dialog_done)(char *)             = NULL;
 static string_array_t *_ui_files_dialog_entries          = NULL;
 static i32_array_t    *_ui_files_dialog_is_dir           = NULL;
 static bool            _ui_files_dialog_dirty            = true;
@@ -442,10 +442,11 @@ void ui_files_dialog_show(char *filters, bool is_save, void (*files_done)(char *
 			}
 		}
 	}
-	_ui_files_dialog_filters          = string_copy(filters != NULL ? filters : "");
-	_ui_files_dialog_is_save          = is_save;
-	_ui_files_dialog_done             = files_done;
-	_ui_files_dialog_filename         = is_save ? string_copy(ui_files_filename != NULL && !string_equals(ui_files_filename, "") ? ui_files_filename : tr("untitled")) : "";
+	_ui_files_dialog_filters = string_copy(filters != NULL ? filters : "");
+	_ui_files_dialog_is_save = is_save;
+	_ui_files_dialog_done    = files_done;
+	_ui_files_dialog_filename =
+	    is_save ? string_copy(ui_files_filename != NULL && !string_equals(ui_files_filename, "") ? ui_files_filename : tr("untitled")) : "";
 	_ui_files_dialog_dirty            = true;
 	_ui_files_dialog_selected         = -1;
 	_ui_files_dialog_last_click_index = -1;

@@ -1,12 +1,12 @@
 #include "../global.h"
 
 // Cache upstream input geometry (e.g. subdivided ocean plane) when its node graph & input mesh are unchanged
-static i32          ocean_cache_uid        = -1;
-static i32          ocean_cache_node_id    = -1;
-static u32          ocean_cache_hash       = 0;
-static mesh_data_t *ocean_cache_input      = NULL;
-static u32          ocean_cache_input_ver  = 0;
-static mesh_geo_t  *ocean_cache_geo        = NULL;
+static i32          ocean_cache_uid       = -1;
+static i32          ocean_cache_node_id   = -1;
+static u32          ocean_cache_hash      = 0;
+static mesh_data_t *ocean_cache_input     = NULL;
+static u32          ocean_cache_input_ver = 0;
+static mesh_geo_t  *ocean_cache_geo       = NULL;
 
 static inline void ocean_sample_disp3(const f32 *d, i32 n, f32 u, f32 v, f32 *ox, f32 *oy, f32 *oz) {
 	if (u < 0.0f || v < 0.0f || u > 1.0f || v > 1.0f) {
@@ -130,10 +130,10 @@ mesh_geo_t *mesh_ocean_node_eval(ui_node_t *node) {
 		f32 drx = 0.0f, dry = 0.0f, drz = 0.0f;
 		f32 ddx = 0.0f, ddy = 0.0f, ddz = 0.0f;
 		f32 dux = 0.0f, duy = 0.0f, duz = 0.0f;
-		f32 xl  = fmaxf(x - ex, min_x);
-		f32 xr  = fminf(x + ex, max_x);
-		f32 yd  = fmaxf(y - ey, min_y);
-		f32 yu  = fminf(y + ey, max_y);
+		f32 xl = fmaxf(x - ex, min_x);
+		f32 xr = fminf(x + ex, max_x);
+		f32 yd = fmaxf(y - ey, min_y);
+		f32 yu = fminf(y + ey, max_y);
 		if (has_disp) {
 			ocean_sample_disp3(disp_buf, phys_res, u_raw, v_raw, &dx0, &dy0, &dz0);
 			ocean_sample_disp3(disp_buf, phys_res, (xl - min_x) * inv_sx, v_raw, &dlx, &dly, &dlz);

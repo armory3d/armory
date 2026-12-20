@@ -3,8 +3,8 @@
 #define FRACTURE_K       12 // Max spheres per chunk
 #define FRACTURE_K_SOLID 8  // Spheres per solid structural chunk
 #define FRACTURE_SUB     4
-#define FRACTURE_BS      16 // pos 3, quat 4, vel 3, angvel 3, released, sleeping, still steps
-#define FRACTURE_PS      8  // pos 3, quat 4, visible/released
+#define FRACTURE_BS      16      // pos 3, quat 4, vel 3, angvel 3, released, sleeping, still steps
+#define FRACTURE_PS      8       // pos 3, quat 4, visible/released
 #define FRACTURE_DENSITY 2400.0f // Concrete density kg/m^3
 #define FRACTURE_SOAK    2.0f
 #define FRACTURE_WALL    0.45f // Max shell thickness relative to the wall
@@ -17,43 +17,43 @@
 #define FRACTURE_COLLAPSE_RADIAL 2
 
 typedef struct mesh_fracture {
-	i32    np;      // Total bodies (np_main + np_debris)
-	i32    np_main; // Main fractured chunks
-	i32    nt;      // Original input triangle count (for cache validation)
-	i32    nv;      // Original input vertex count (for cache validation)
-	i32    mode;
-	i32    collapse;
-	f32    seed;
-	f32    blast;
-	f32    spin;
-	f32    start;
-	f32    spread;
-	f32    shrink;
-	f32    roughness;
-	f32    debris;
-	f32    shift;
-	f32    dir;
-	f32    mcx; // Center xy
-	f32    mcy;
-	f32    bmin[3];
-	f32    bmax[3];
-	f32    drop_z;
-	f32    drop_vz;
-	f32    lean_ang;
-	f32    lean_ax[2]; // Horizontal tilt axis
-	f32   *st;
-	i32   *pid; // Shell mode: triangle -> chunk
-	f32   *t0;  // Release frame
-	f32   *pc;  // Rest centers xyz, weight/volume
-	f32   *lp;  // Spheres, chunk space (np * FRACTURE_K * 3)
-	u8    *sk;  // Sphere count per chunk (1..FRACTURE_K)
-	f32   *lg;  // Ground points, chunk space
-	i32   *gs;  // First ground point per chunk (length np + 1)
-	f32   *rp;  // Sphere radius
-	f32   *rad; // Bounding radius
-	f32   *im;  // Inverse mass
-	f32   *ii;  // Inverse inertia
-	f32   *th;  // Shell mode: thickness per vertex
+	i32  np;      // Total bodies (np_main + np_debris)
+	i32  np_main; // Main fractured chunks
+	i32  nt;      // Original input triangle count (for cache validation)
+	i32  nv;      // Original input vertex count (for cache validation)
+	i32  mode;
+	i32  collapse;
+	f32  seed;
+	f32  blast;
+	f32  spin;
+	f32  start;
+	f32  spread;
+	f32  shrink;
+	f32  roughness;
+	f32  debris;
+	f32  shift;
+	f32  dir;
+	f32  mcx; // Center xy
+	f32  mcy;
+	f32  bmin[3];
+	f32  bmax[3];
+	f32  drop_z;
+	f32  drop_vz;
+	f32  lean_ang;
+	f32  lean_ax[2]; // Horizontal tilt axis
+	f32 *st;
+	i32 *pid; // Shell mode: triangle -> chunk
+	f32 *t0;  // Release frame
+	f32 *pc;  // Rest centers xyz, weight/volume
+	f32 *lp;  // Spheres, chunk space (np * FRACTURE_K * 3)
+	u8  *sk;  // Sphere count per chunk (1..FRACTURE_K)
+	f32 *lg;  // Ground points, chunk space
+	i32 *gs;  // First ground point per chunk (length np + 1)
+	f32 *rp;  // Sphere radius
+	f32 *rad; // Bounding radius
+	f32 *im;  // Inverse mass
+	f32 *ii;  // Inverse inertia
+	f32 *th;  // Shell mode: thickness per vertex
 
 	// Solid mode: pre-built chunk geometry in chunk-local space
 	i32 *cv_start;  // First vertex per chunk (length np + 1)
@@ -98,9 +98,9 @@ static f32 fracture_hash3(i32 x, i32 y, i32 z, i32 seed) {
 static f32 fracture_noise3(f32 x, f32 y, f32 z, i32 seed) {
 	i32 ix = (i32)floorf(x), iy = (i32)floorf(y), iz = (i32)floorf(z);
 	f32 fx = x - ix, fy = y - iy, fz = z - iz;
-	f32 ux = fx * fx * (3.0f - 2.0f * fx);
-	f32 uy = fy * fy * (3.0f - 2.0f * fy);
-	f32 uz = fz * fz * (3.0f - 2.0f * fz);
+	f32 ux   = fx * fx * (3.0f - 2.0f * fx);
+	f32 uy   = fy * fy * (3.0f - 2.0f * fy);
+	f32 uz   = fz * fz * (3.0f - 2.0f * fz);
 	f32 c000 = fracture_hash3(ix, iy, iz, seed);
 	f32 c100 = fracture_hash3(ix + 1, iy, iz, seed);
 	f32 c010 = fracture_hash3(ix, iy + 1, iz, seed);
@@ -109,24 +109,24 @@ static f32 fracture_noise3(f32 x, f32 y, f32 z, i32 seed) {
 	f32 c101 = fracture_hash3(ix + 1, iy, iz + 1, seed);
 	f32 c011 = fracture_hash3(ix, iy + 1, iz + 1, seed);
 	f32 c111 = fracture_hash3(ix + 1, iy + 1, iz + 1, seed);
-	f32 x00 = c000 + (c100 - c000) * ux;
-	f32 x10 = c010 + (c110 - c010) * ux;
-	f32 x01 = c001 + (c101 - c001) * ux;
-	f32 x11 = c011 + (c111 - c011) * ux;
-	f32 y0  = x00 + (x10 - x00) * uy;
-	f32 y1  = x01 + (x11 - x01) * uy;
+	f32 x00  = c000 + (c100 - c000) * ux;
+	f32 x10  = c010 + (c110 - c010) * ux;
+	f32 x01  = c001 + (c101 - c001) * ux;
+	f32 x11  = c011 + (c111 - c011) * ux;
+	f32 y0   = x00 + (x10 - x00) * uy;
+	f32 y1   = x01 + (x11 - x01) * uy;
 	return y0 + (y1 - y0) * uz;
 }
 
 // Smoothly invertible 3D fracture warp W(p) for jagged concrete cracks (3-octave craggy noise)
 typedef struct {
-	f32 freq1;
-	f32 amp1;
-	f32 freq2;
-	f32 amp2;
-	f32 freq3;
-	f32 amp3;
-	i32 seed;
+	f32  freq1;
+	f32  amp1;
+	f32  freq2;
+	f32  amp2;
+	f32  freq3;
+	f32  amp3;
+	i32  seed;
 	bool active;
 } fracture_warp_t;
 
@@ -231,9 +231,9 @@ static void fracture_release(mesh_fracture_t *fr, i32 p) {
 		f32 *off = fr->doff + (p - fr->np_main) * 3;
 		f32  wo[3];
 		fracture_qrot(ps + 3, off[0], off[1], off[2], wo);
-		s[0] = ps[0] + wo[0];
-		s[1] = ps[1] + wo[1];
-		s[2] = ps[2] + wo[2];
+		s[0]    = ps[0] + wo[0];
+		s[1]    = ps[1] + wo[1];
+		s[2]    = ps[2] + wo[2];
 		f32 pox = s[0] - fr->mcx, poy = s[1] - fr->mcy;
 		f32 pol = fmaxf(sqrtf(pox * pox + poy * poy), 0.001f);
 		f32 dox = (pox / pol) * (1.0f - s01) + dir_x * s01;
@@ -270,8 +270,7 @@ static void fracture_release(mesh_fracture_t *fr, i32 p) {
 		f32 vx_in = s[7], vy_in = s[8], vz_in = s[9];
 		s[7] = vx_in + rx * bs + dir_x * shift_v + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * fr->blast * 0.42f;
 		s[8] = vy_in + ry * bs + dir_y * shift_v + (fracture_rnd(fr, p * 4.71f + 5.0f) - 0.5f) * fr->blast * 0.42f;
-		s[9] = vz_in + (is_debris ? fr->blast * (0.22f * fracture_rnd(fr, p * 9.13f + 6.0f) - 0.25f)
-		                          : -fr->blast * 0.12f * fracture_rnd(fr, p * 9.13f + 6.0f));
+		s[9] = vz_in + (is_debris ? fr->blast * (0.22f * fracture_rnd(fr, p * 9.13f + 6.0f) - 0.25f) : -fr->blast * 0.12f * fracture_rnd(fr, p * 9.13f + 6.0f));
 	}
 	else {
 		s[7] = rx * bs + dir_x * shift_v + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * fr->blast * 0.5f;
@@ -303,12 +302,12 @@ static void fracture_update_kinematic_upper(mesh_fracture_t *fr, i32 frame, f32 
 	if (frame < fr->start) {
 		return;
 	}
-	f32 hz       = fmaxf(fr->bmax[2] - fr->bmin[2], 0.01f);
-	f32 max_drop = hz * 0.58f; // Upper structure settles onto the rubble pile, never below floor
-	vec4_t g     = physics_get_gravity();
-	f32    gz    = fmaxf(-g.z, 1.0f);
-	f32    elap  = (f32)(frame - fr->start);
-	f32    prog  = fr->spread > 1.0f ? fminf(elap / fr->spread, 1.0f) : 1.0f;
+	f32    hz       = fmaxf(fr->bmax[2] - fr->bmin[2], 0.01f);
+	f32    max_drop = hz * 0.58f; // Upper structure settles onto the rubble pile, never below floor
+	vec4_t g        = physics_get_gravity();
+	f32    gz       = fmaxf(-g.z, 1.0f);
+	f32    elap     = (f32)(frame - fr->start);
+	f32    prog     = fr->spread > 1.0f ? fminf(elap / fr->spread, 1.0f) : 1.0f;
 
 	// Smoothly accelerate downward as lower columns fail, keeping upper floors seated directly on the crushing rubble front!
 	max_drop        = hz * 0.68f;
@@ -628,12 +627,12 @@ static void fr_emit_cap_tri(fr_mesh_t *dst, const f32 a[3], const f32 b[3], cons
 	memcpy(va.nor, n, sizeof(f32) * 3);
 	memcpy(vb.nor, n, sizeof(f32) * 3);
 	memcpy(vc.nor, n, sizeof(f32) * 3);
-	va.tex[0] = a[0] * u[0] + a[1] * u[1] + a[2] * u[2];
-	va.tex[1] = a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
-	vb.tex[0] = b[0] * u[0] + b[1] * u[1] + b[2] * u[2];
-	vb.tex[1] = b[0] * v[0] + b[1] * v[1] + b[2] * v[2];
-	vc.tex[0] = c[0] * u[0] + c[1] * u[1] + c[2] * u[2];
-	vc.tex[1] = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
+	va.tex[0]   = a[0] * u[0] + a[1] * u[1] + a[2] * u[2];
+	va.tex[1]   = a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
+	vb.tex[0]   = b[0] * u[0] + b[1] * u[1] + b[2] * u[2];
+	vb.tex[1]   = b[0] * v[0] + b[1] * v[1] + b[2] * v[2];
+	vc.tex[0]   = c[0] * u[0] + c[1] * u[1] + c[2] * u[2];
+	vc.tex[1]   = c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
 	va.interior = vb.interior = vc.interior = 0;
 
 	if (min_sub_area > 0.0f && area > min_sub_area) {
@@ -675,7 +674,8 @@ static void fr_emit_cap_tri(fr_mesh_t *dst, const f32 a[3], const f32 b[3], cons
 }
 
 // Triangulate a simple 2D CCW polygon loop using ear clipping
-static void fr_triangulate_loop(fr_mesh_t *dst, f32 *pts3, f32 *pts2, i32 count, const f32 n[3], const f32 u[3], const f32 v[3], u32 cap_key, f32 min_sub_area) {
+static void fr_triangulate_loop(fr_mesh_t *dst, f32 *pts3, f32 *pts2, i32 count, const f32 n[3], const f32 u[3], const f32 v[3], u32 cap_key,
+                                f32 min_sub_area) {
 	if (count < 3) {
 		return;
 	}
@@ -834,7 +834,7 @@ static void fracture_clip_halfspace(fr_mesh_t *m, fr_mesh_t *tmp, const f32 n[3]
 		return;
 	}
 
-	tmp->count = 0;
+	tmp->count          = 0;
 	i32       seg_cap   = 64;
 	i32       seg_count = 0;
 	fr_seg_t *segs      = malloc(sizeof(fr_seg_t) * seg_cap);
@@ -877,11 +877,11 @@ static void fracture_clip_halfspace(fr_mesh_t *m, fr_mesh_t *tmp, const f32 n[3]
 			continue;
 		}
 		if (nin == 1) {
-			i32 a = in[0] ? 0 : in[1] ? 1 : 2;
-			i32 b = (a + 1) % 3;
-			i32 c = (a + 2) % 3;
-			f32 tab = sd[a] / (sd[a] - sd[b]);
-			f32 tac = sd[a] / (sd[a] - sd[c]);
+			i32      a   = in[0] ? 0 : in[1] ? 1 : 2;
+			i32      b   = (a + 1) % 3;
+			i32      c   = (a + 2) % 3;
+			f32      tab = sd[a] / (sd[a] - sd[b]);
+			f32      tac = sd[a] / (sd[a] - sd[c]);
 			fr_vtx_t vab = fr_vtx_lerp(&t->v[a], &t->v[b], tab);
 			fr_vtx_t vac = fr_vtx_lerp(&t->v[a], &t->v[c], tac);
 			fr_tri_t nt  = *t;
@@ -907,11 +907,11 @@ static void fracture_clip_halfspace(fr_mesh_t *m, fr_mesh_t *tmp, const f32 n[3]
 			}
 		}
 		else { // nin == 2
-			i32 c   = !in[0] ? 0 : !in[1] ? 1 : 2;
-			i32 a   = (c + 1) % 3;
-			i32 b   = (c + 2) % 3;
-			f32 tbc = sd[b] / (sd[b] - sd[c]);
-			f32 tac = sd[a] / (sd[a] - sd[c]);
+			i32      c   = !in[0] ? 0 : !in[1] ? 1 : 2;
+			i32      a   = (c + 1) % 3;
+			i32      b   = (c + 2) % 3;
+			f32      tbc = sd[b] / (sd[b] - sd[c]);
+			f32      tac = sd[a] / (sd[a] - sd[c]);
 			fr_vtx_t vbc = fr_vtx_lerp(&t->v[b], &t->v[c], tbc);
 			fr_vtx_t vac = fr_vtx_lerp(&t->v[a], &t->v[c], tac);
 			fr_tri_t nt1 = *t, nt2 = *t;
@@ -1024,14 +1024,14 @@ static void fracture_clip_halfspace(fr_mesh_t *m, fr_mesh_t *tmp, const f32 n[3]
 	free(segs);
 
 	// Swap m and tmp
-	fr_tri_t *sd  = m->data;
-	i32       sc  = m->cap;
-	m->data       = tmp->data;
-	m->count      = tmp->count;
-	m->cap        = tmp->cap;
-	tmp->data     = sd;
-	tmp->count    = 0;
-	tmp->cap      = sc;
+	fr_tri_t *sd = m->data;
+	i32       sc = m->cap;
+	m->data      = tmp->data;
+	m->count     = tmp->count;
+	m->cap       = tmp->cap;
+	tmp->data    = sd;
+	tmp->count   = 0;
+	tmp->cap     = sc;
 }
 
 // Subdivide long triangles in a component mesh so jagged warped cracks have smooth resolution
@@ -1047,7 +1047,7 @@ static void fracture_subdivide_long(fr_mesh_t *m, f32 max_edge, i32 max_tris) {
 			if (m->count >= max_tris) {
 				break;
 			}
-			fr_tri_t t  = m->data[i];
+			fr_tri_t t = m->data[i];
 			f32      l2[3];
 			i32      longest = 0;
 			for (i32 k = 0; k < 3; k++) {
@@ -1063,10 +1063,10 @@ static void fracture_subdivide_long(fr_mesh_t *m, f32 max_edge, i32 max_tris) {
 			if (l2[longest] <= max_e2) {
 				continue;
 			}
-			any    = true;
-			i32 a  = longest;
-			i32 b  = (a + 1) % 3;
-			i32 c  = (a + 2) % 3;
+			any          = true;
+			i32      a   = longest;
+			i32      b   = (a + 1) % 3;
+			i32      c   = (a + 2) % 3;
 			fr_vtx_t mid = fr_vtx_lerp(&t.v[a], &t.v[b], 0.5f);
 			fr_tri_t t1 = t, t2 = t;
 			t1.v[0]    = t.v[a];
@@ -1113,7 +1113,8 @@ static int fr_nbr_cmp(const void *a, const void *b) {
 }
 
 // Build a crisp, lightweight angular faceted concrete rubble shard (12-triangle perturbed octahedron/block = 36 verts)
-static void fr_build_debris_shard(mesh_fracture_t *fr, i32 seed_idx, f32 rad, f32 *pos_out, f32 *nor_out, f32 *tex_out, u32 *ind_out, i32 *out_nv, i32 *out_ni) {
+static void fr_build_debris_shard(mesh_fracture_t *fr, i32 seed_idx, f32 rad, f32 *pos_out, f32 *nor_out, f32 *tex_out, u32 *ind_out, i32 *out_nv,
+                                  i32 *out_ni) {
 	// 8 vertices of a perturbed angular concrete lump (looks like broken concrete rock, not a sphere!)
 	const f32 base_v[8][3] = {
 	    {-1.0f, -1.0f, -1.0f}, {1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, -1.0f}, {-1.0f, 1.0f, -1.0f},
@@ -1186,17 +1187,17 @@ static int fr_weld_cmp(const void *pa, const void *pb) {
 }
 
 static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture_t *fr, i32 np_req) {
-	i32  nv = in->vertex_count;
-	i32  nt = in->index_count / 3;
-	f32 *ip = in->pos;
+	i32  nv  = in->vertex_count;
+	i32  nt  = in->index_count / 3;
+	f32 *ip  = in->pos;
 	f32 *inn = in->nor;
-	f32 *it = in->tex;
-	u32 *ii = in->ind;
+	f32 *it  = in->tex;
+	u32 *ii  = in->ind;
 
-	f32 hx    = fmaxf(fr->bmax[0] - fr->bmin[0], 0.001f);
-	f32 hy    = fmaxf(fr->bmax[1] - fr->bmin[1], 0.001f);
-	f32 hz    = fmaxf(fr->bmax[2] - fr->bmin[2], 0.001f);
-	f32 scale = cbrtf(hx * hy * hz);
+	f32 hx       = fmaxf(fr->bmax[0] - fr->bmin[0], 0.001f);
+	f32 hy       = fmaxf(fr->bmax[1] - fr->bmin[1], 0.001f);
+	f32 hz       = fmaxf(fr->bmax[2] - fr->bmin[2], 0.001f);
+	f32 scale    = cbrtf(hx * hy * hz);
 	f32 avg_cell = scale / cbrtf((f32)math_max(np_req, 1));
 
 	// 1. Detect connected components by welding coincident vertex positions
@@ -1257,7 +1258,7 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 	i32 *comp_tris = malloc(sizeof(i32) * nt);
 	i32 *comp_fill = calloc(ncomp, sizeof(i32));
 	for (i32 t = 0; t < nt; t++) {
-		i32 c                             = tcomp[t];
+		i32 c                                     = tcomp[t];
 		comp_tris[comp_start[c] + comp_fill[c]++] = t;
 	}
 	free(comp_fill);
@@ -1332,8 +1333,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 	if (n_clust > 0) {
 		i32 centers = math_max(4, math_min(16, n_clust / 6));
 		for (i32 p = 0; p < n_clust; p++) {
-			i32  ci  = p % centers;
-			i32  src = (i32)(fracture_rnd(fr, ci * 19.37f + 71.0f) * n_main);
+			i32 ci  = p % centers;
+			i32 src = (i32)(fracture_rnd(fr, ci * 19.37f + 71.0f) * n_main);
 			if (src >= n_main) {
 				src = n_main - 1;
 			}
@@ -1345,10 +1346,10 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 				}
 				src = (src + 17) % n_main;
 			}
-			f32 rad = avg_cell * (0.18f + 0.32f * fracture_rnd(fr, p * 6.41f + 31.0f));
-			f32 ang = fracture_rnd(fr, p * 9.73f + 41.0f) * 6.28318f;
-			f32 zj  = (fracture_rnd(fr, p * 4.29f + 51.0f) - 0.5f) * rad * 1.1f;
-			i32 idx = n_main + p;
+			f32 rad           = avg_cell * (0.18f + 0.32f * fracture_rnd(fr, p * 6.41f + 31.0f));
+			f32 ang           = fracture_rnd(fr, p * 9.73f + 41.0f) * 6.28318f;
+			f32 zj            = (fracture_rnd(fr, p * 4.29f + 51.0f) - 0.5f) * rad * 1.1f;
+			i32 idx           = n_main + p;
 			sd_w[idx * 3]     = sd_w[src * 3] + cosf(ang) * rad;
 			sd_w[idx * 3 + 1] = sd_w[src * 3 + 1] + sinf(ang) * rad;
 			sd_w[idx * 3 + 2] = sd_w[src * 3 + 2] + zj;
@@ -1384,14 +1385,14 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 	}
 
 	// 4. Clip each component by nearby Voronoi cells
-	i32       chunk_cap = math_max(nseeds * 2, 256);
-	i32       chunk_cnt = 0;
-	fr_mesh_t *chunks   = calloc(chunk_cap, sizeof(fr_mesh_t));
-	f32       *chunk_c  = malloc(sizeof(f32) * chunk_cap * 4); // xyz centroid, volume
-	f32        max_edge = fmaxf(avg_cell * 0.48f, hz * 0.032f);
+	i32        chunk_cap   = math_max(nseeds * 2, 256);
+	i32        chunk_cnt   = 0;
+	fr_mesh_t *chunks      = calloc(chunk_cap, sizeof(fr_mesh_t));
+	f32       *chunk_c     = malloc(sizeof(f32) * chunk_cap * 4); // xyz centroid, volume
+	f32        max_edge    = fmaxf(avg_cell * 0.48f, hz * 0.032f);
 	f32        min_cap_sub = warp.active ? (avg_cell * avg_cell * 0.09f) : 0.0f;
 
-	fr_nbr_t *nbrs = malloc(sizeof(fr_nbr_t) * nseeds);
+	fr_nbr_t *nbrs      = malloc(sizeof(fr_nbr_t) * nseeds);
 	fr_mesh_t comp_mesh = {0}, work = {0}, scratch = {0};
 
 	for (i32 ci = 0; ci < ncomp; ci++) {
@@ -1403,8 +1404,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		for (i32 j = t0; j < t1; j++) {
 			i32      t = comp_tris[j];
 			fr_tri_t tr;
-			tr.is_cap  = 0;
-			tr.cap_key = 0;
+			tr.is_cap   = 0;
+			tr.cap_key  = 0;
 			tr.cap_n[0] = tr.cap_n[1] = tr.cap_n[2] = 0.0f;
 			for (i32 k = 0; k < 3; k++) {
 				i32 v = ii[t * 3 + k];
@@ -1437,9 +1438,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 				}
 			}
 		}
-		f32 cpad = avg_cell * 1.45f;
-		f32 cdiag = sqrtf((cmax[0] - cmin[0]) * (cmax[0] - cmin[0]) + (cmax[1] - cmin[1]) * (cmax[1] - cmin[1]) +
-		                  (cmax[2] - cmin[2]) * (cmax[2] - cmin[2]));
+		f32 cpad  = avg_cell * 1.45f;
+		f32 cdiag = sqrtf((cmax[0] - cmin[0]) * (cmax[0] - cmin[0]) + (cmax[1] - cmin[1]) * (cmax[1] - cmin[1]) + (cmax[2] - cmin[2]) * (cmax[2] - cmin[2]));
 
 		// Find candidate seeds whose Voronoi cell could intersect this component
 		for (i32 p = 0; p < nseeds; p++) {
@@ -1499,9 +1499,9 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 				if (dist > 2.0f * rmax + 1e-4f) {
 					break; // Exact Voronoi early exit!
 				}
-				i32  q   = nbrs[ni].idx;
-				f32 *sq  = sd_q + q * 3;
-				f32  n[3] = {(sq[0] - sp[0]) / dist, (sq[1] - sp[1]) / dist, (sq[2] - sp[2]) / dist};
+				i32  q      = nbrs[ni].idx;
+				f32 *sq     = sd_q + q * 3;
+				f32  n[3]   = {(sq[0] - sp[0]) / dist, (sq[1] - sp[1]) / dist, (sq[2] - sp[2]) / dist};
 				f32  mid[3] = {(sp[0] + sq[0]) * 0.5f, (sp[1] + sq[1]) * 0.5f, (sp[2] + sq[2]) * 0.5f};
 				f32  d      = n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2];
 				u32  a_id   = (u32)(p < q ? p : q);
@@ -1543,8 +1543,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 						// Canonical direction sign (choose sign by largest axis of cap_n so opposite normals match!)
 						f32 cn[3] = {tr->cap_n[0], tr->cap_n[1], tr->cap_n[2]};
 						f32 sgn   = (fabsf(cn[0]) >= fabsf(cn[1]) && fabsf(cn[0]) >= fabsf(cn[2])) ? (cn[0] >= 0.0f ? 1.0f : -1.0f)
-						            : (fabsf(cn[1]) >= fabsf(cn[2]))                              ? (cn[1] >= 0.0f ? 1.0f : -1.0f)
-						                                                                          : (cn[2] >= 0.0f ? 1.0f : -1.0f);
+						            : (fabsf(cn[1]) >= fabsf(cn[2]))                               ? (cn[1] >= 0.0f ? 1.0f : -1.0f)
+						                                                                           : (cn[2] >= 0.0f ? 1.0f : -1.0f);
 						f32 disp  = hval * relief_amp * sgn;
 						wp[0] += cn[0] * disp;
 						wp[1] += cn[1] * disp;
@@ -1577,7 +1577,7 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 			// Compute solid volume & center of mass via signed tetrahedra (relative to first vertex for precision)
 			f32 ref[3];
 			memcpy(ref, work.data[0].v[0].pos, sizeof(f32) * 3);
-			f32 vol = 0.0f;
+			f32 vol    = 0.0f;
 			f32 com[3] = {0, 0, 0};
 			for (i32 ti = 0; ti < work.count; ti++) {
 				f32 a[3], b[3], c[3];
@@ -1698,18 +1698,18 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		f32 com[3] = {chunk_c[p * 4], chunk_c[p * 4 + 1], chunk_c[p * 4 + 2]};
 		f32 vol    = fmaxf(chunk_c[p * 4 + 3], 1e-6f);
 		memcpy(fr->pc + p * 4, chunk_c + p * 4, sizeof(f32) * 4);
-		i32 vb  = fr->cv_start[p];
-		i32 ntc = chunks[p].count;
-		i32 nvc = ntc * 3;
-		f32 rmax = 0.0f;
+		i32 vb     = fr->cv_start[p];
+		i32 ntc    = chunks[p].count;
+		i32 nvc    = ntc * 3;
+		f32 rmax   = 0.0f;
 		f32 bmn[3] = {1e9f, 1e9f, 1e9f}, bmx[3] = {-1e9f, -1e9f, -1e9f};
 		for (i32 ti = 0; ti < ntc; ti++) {
 			fr_tri_t *tr = &chunks[p].data[ti];
 			for (i32 k = 0; k < 3; k++) {
-				i32 vi = vb + ti * 3 + k;
-				f32 lx = tr->v[k].pos[0] - com[0];
-				f32 ly = tr->v[k].pos[1] - com[1];
-				f32 lz = tr->v[k].pos[2] - com[2];
+				i32 vi               = vb + ti * 3 + k;
+				f32 lx               = tr->v[k].pos[0] - com[0];
+				f32 ly               = tr->v[k].pos[1] - com[1];
+				f32 lz               = tr->v[k].pos[2] - com[2];
 				fr->cpos[vi * 3]     = lx;
 				fr->cpos[vi * 3 + 1] = ly;
 				fr->cpos[vi * 3 + 2] = lz;
@@ -1719,7 +1719,7 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 				fr->ctex[vi * 2]     = tr->v[k].tex[0];
 				fr->ctex[vi * 2 + 1] = tr->v[k].tex[1];
 				fr->cind[vi]         = (u32)(ti * 3 + k);
-				f32 d = sqrtf(lx * lx + ly * ly + lz * lz);
+				f32 d                = sqrtf(lx * lx + ly * ly + lz * lz);
 				if (d > rmax) {
 					rmax = d;
 				}
@@ -1734,20 +1734,20 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 
 		// Collision spheres (FRACTURE_K_SOLID via farthest-point sampling, inset slightly toward center)
 		f32 ex = bmx[0] - bmn[0], ey = bmx[1] - bmn[1], ez = bmx[2] - bmn[2];
-		f32 min_dim  = fmaxf(fminf(ex, fminf(ey, ez)), 0.008f);
-		f32 sr       = fminf(fmaxf(cbrtf(vol / FRACTURE_K_SOLID) * 0.58f, min_dim * 0.35f), min_dim * 0.55f);
-		fr->rp[p]    = fmaxf(sr, 0.006f);
-		fr->sk[p]    = FRACTURE_K_SOLID;
-		f32 mass     = fmaxf(vol * FRACTURE_DENSITY, 0.05f);
-		fr->im[p]    = 1.0f / mass;
-		fr->rad[p]   = fmaxf(rmax, fr->rp[p]);
+		f32 min_dim = fmaxf(fminf(ex, fminf(ey, ez)), 0.008f);
+		f32 sr      = fminf(fmaxf(cbrtf(vol / FRACTURE_K_SOLID) * 0.58f, min_dim * 0.35f), min_dim * 0.55f);
+		fr->rp[p]   = fmaxf(sr, 0.006f);
+		fr->sk[p]   = FRACTURE_K_SOLID;
+		f32 mass    = fmaxf(vol * FRACTURE_DENSITY, 0.05f);
+		fr->im[p]   = 1.0f / mass;
+		fr->rad[p]  = fmaxf(rmax, fr->rp[p]);
 
 		// Farthest-point sample up to 16 extreme vertices for ground contacts + 8 inset spheres
 		f32 *md = malloc(sizeof(f32) * nvc);
 		for (i32 i = 0; i < nvc; i++) {
 			md[i] = 1e9f;
 		}
-		i32 pick = 0;
+		i32 pick   = 0;
 		f32 best_d = -1.0f;
 		for (i32 i = 0; i < nvc; i++) {
 			f32 *q = fr->cpos + (vb + i) * 3;
@@ -1757,22 +1757,22 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 				pick   = i;
 			}
 		}
-		fr->gs[p] = ng;
-		f32 r2sum = 0.0f;
+		fr->gs[p]  = ng;
+		f32 r2sum  = 0.0f;
 		i32 ng_max = nvc < 16 ? nvc : 16;
 		for (i32 s = 0; s < ng_max; s++) {
-			f32 *q = fr->cpos + (vb + pick) * 3;
+			f32 *q             = fr->cpos + (vb + pick) * 3;
 			fr->lg[ng * 3]     = q[0] * fr->shrink;
 			fr->lg[ng * 3 + 1] = q[1] * fr->shrink;
 			fr->lg[ng * 3 + 2] = q[2] * fr->shrink;
 			ng++;
 			if (s < FRACTURE_K_SOLID) {
-				f32 ql = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-				f32 inset = ql > fr->rp[p] ? (ql - fr->rp[p]) / ql : 0.2f;
-				f32 *l = fr->lp + (p * FRACTURE_K + s) * 3;
-				l[0]   = q[0] * inset;
-				l[1]   = q[1] * inset;
-				l[2]   = q[2] * inset;
+				f32  ql    = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+				f32  inset = ql > fr->rp[p] ? (ql - fr->rp[p]) / ql : 0.2f;
+				f32 *l     = fr->lp + (p * FRACTURE_K + s) * 3;
+				l[0]       = q[0] * inset;
+				l[1]       = q[1] * inset;
+				l[2]       = q[2] * inset;
 				r2sum += l[0] * l[0] + l[1] * l[1] + l[2] * l[2];
 			}
 			f32 farthest = -1.0f;
@@ -1817,7 +1817,7 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 			pw[p] = ptw;
 		}
 		// Spawn debris in tight organic bursts of 4-5 fragments per fracture seam!
-		i32 burst_par = 0;
+		i32 burst_par   = 0;
 		f32 burst_pt[3] = {0, 0, 0};
 		for (i32 d = 0; d < np_debris; d++) {
 			i32 p = np_main + d;
@@ -1850,10 +1850,10 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 			i32 par        = burst_par;
 			fr->dparent[d] = par;
 			// Small local jitter around the burst seam point
-			f32 jrad = avg_cell * 0.22f;
-			f32 px   = burst_pt[0] + (fracture_rnd(fr, d * 3.7f + 1.0f) - 0.5f) * jrad;
-			f32 py   = burst_pt[1] + (fracture_rnd(fr, d * 6.1f + 2.0f) - 0.5f) * jrad;
-			f32 pz   = burst_pt[2] + (fracture_rnd(fr, d * 8.9f + 3.0f) - 0.5f) * jrad;
+			f32 jrad            = avg_cell * 0.22f;
+			f32 px              = burst_pt[0] + (fracture_rnd(fr, d * 3.7f + 1.0f) - 0.5f) * jrad;
+			f32 py              = burst_pt[1] + (fracture_rnd(fr, d * 6.1f + 2.0f) - 0.5f) * jrad;
+			f32 pz              = burst_pt[2] + (fracture_rnd(fr, d * 8.9f + 3.0f) - 0.5f) * jrad;
 			fr->doff[d * 3]     = px - fr->pc[par * 4];
 			fr->doff[d * 3 + 1] = py - fr->pc[par * 4 + 1];
 			fr->doff[d * 3 + 2] = pz - fr->pc[par * 4 + 2];
@@ -1863,9 +1863,9 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 
 			// Multi-scale pebble-to-brick debris sizing: 45% fine pebbles/gravel, 35% small chunks, 20% chunky angular rubble
 			f32 u   = fracture_rnd(fr, d * 11.7f + 313.0f);
-			f32 rad = u < 0.45f ? avg_cell * (0.034f + 0.044f * (u / 0.45f))
-			        : u < 0.80f ? avg_cell * (0.078f + 0.062f * ((u - 0.45f) / 0.35f))
-			                    : avg_cell * (0.140f + 0.120f * ((u - 0.80f) / 0.20f));
+			f32 rad = u < 0.45f   ? avg_cell * (0.034f + 0.044f * (u / 0.45f))
+			          : u < 0.80f ? avg_cell * (0.078f + 0.062f * ((u - 0.45f) / 0.35f))
+			                      : avg_cell * (0.140f + 0.120f * ((u - 0.80f) / 0.20f));
 			i32 vb  = fr->cv_start[p];
 			i32 onv, oni;
 			fr_build_debris_shard(fr, d + 1000, rad, fr->cpos + vb * 3, fr->cnor + vb * 3, fr->ctex + vb * 2, fr->cind + fr->ci_start[p], &onv, &oni);
@@ -1875,10 +1875,10 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 			fr->pc[p * 4 + 3] = vol;
 			fr->sk[p]         = 1;
 			fr->rp[p]         = rad * 0.76f;
-			fr->rad[p]  = rad * 1.15f;
-			fr->im[p]   = 1.0f / mass;
-			fr->ii[p]   = 1.0f / fmaxf(0.4f * mass * rad * rad, 1e-6f);
-			fr->gs[p]   = ng;
+			fr->rad[p]        = rad * 1.15f;
+			fr->im[p]         = 1.0f / mass;
+			fr->ii[p]         = 1.0f / fmaxf(0.4f * mass * rad * rad, 1e-6f);
+			fr->gs[p]         = ng;
 			// 6 cardinal surface ground points
 			f32 gpts[6][3] = {{rad * 0.8f, 0, 0}, {-rad * 0.8f, 0, 0}, {0, rad * 0.8f, 0}, {0, -rad * 0.8f, 0}, {0, 0, rad * 0.65f}, {0, 0, -rad * 0.65f}};
 			for (i32 k = 0; k < 6; k++) {
@@ -1927,8 +1927,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		s[1]   = fr->pc[p * 4 + 1];
 		s[2]   = fr->pc[p * 4 + 2];
 		s[6]   = 1.0f;
-		f32 zn  = fminf(fmaxf((fr->pc[p * 4 + 2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
-		f32 ox  = fr->pc[p * 4] - fr->mcx, oy = fr->pc[p * 4 + 1] - fr->mcy;
+		f32 zn = fminf(fmaxf((fr->pc[p * 4 + 2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
+		f32 ox = fr->pc[p * 4] - fr->mcx, oy = fr->pc[p * 4 + 1] - fr->mcy;
 		f32 ol  = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
 		f32 lat = 0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r);
 		lat     = fminf(fmaxf(lat, 0.0f), 1.0f);
@@ -2023,7 +2023,7 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 	fr->shift           = shift;
 	fr->dir             = dir;
 
-	f32 *ip = in->pos;
+	f32 *ip      = in->pos;
 	f32  bmin[3] = {1e9f, 1e9f, 1e9f};
 	f32  bmax[3] = {-1e9f, -1e9f, -1e9f};
 	for (i32 i = 0; i < nv; i++) {
@@ -2186,7 +2186,7 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 		fr->ii  = malloc(sizeof(f32) * np);
 		f32 *md = malloc(sizeof(f32) * nt);
 		for (i32 p = 0; p < np; p++) {
-			fr->sk[p]  = FRACTURE_K;
+			fr->sk[p] = FRACTURE_K;
 			i32 c0 = cs[p], c1 = cs[p + 1];
 			f32 pa     = fmaxf(pc[p * 4 + 3], 1e-6f);
 			fr->rp[p]  = fmaxf(0.6f * sqrtf(pa / FRACTURE_K), thick * 0.5f);
@@ -2204,7 +2204,7 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 			i32 pick = cl[c0];
 			f32 r2   = 0.0f;
 			for (i32 i = 0; i < FRACTURE_K; i++) {
-				f32  x  = tc[pick * 3], y = tc[pick * 3 + 1], z = tc[pick * 3 + 2];
+				f32  x = tc[pick * 3], y = tc[pick * 3 + 1], z = tc[pick * 3 + 2];
 				f32 *na = inn + ii[pick * 3] * 3;
 				f32 *nb = inn + ii[pick * 3 + 1] * 3;
 				f32 *nc = inn + ii[pick * 3 + 2] * 3;
@@ -2241,8 +2241,8 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 			fr->ii[p] = 1.0f / fmaxf((1.0f / fr->im[p]) * (r2 / FRACTURE_K + 0.4f * fr->rp[p] * fr->rp[p]), 1e-9f);
 		}
 
-		fr->st = calloc(np * FRACTURE_BS, sizeof(f32));
-		fr->t0 = malloc(sizeof(f32) * np);
+		fr->st  = calloc(np * FRACTURE_BS, sizeof(f32));
+		fr->t0  = malloc(sizeof(f32) * np);
 		f32 sh  = fmaxf(fr->shift, 0.0f);
 		f32 s01 = fminf(sh, 1.0f);
 		if (sh > 0.0f) {
@@ -2256,18 +2256,19 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 		f32 hy     = fmaxf(bmax[1] - bmin[1], 0.001f);
 		f32 max_r  = fmaxf(sqrtf(hx * hx + hy * hy) * 0.5f, 0.01f);
 		for (i32 p = 0; p < np; p++) {
-			f32 *s    = fr->st + p * FRACTURE_BS;
-			s[0]      = pc[p * 4];
-			s[1]      = pc[p * 4 + 1];
-			s[2]      = pc[p * 4 + 2];
-			s[6]      = 1.0f;
-			f32 zn    = (pc[p * 4 + 2] - bmin[2]) / hz;
-			f32 ox    = pc[p * 4] - fr->mcx, oy = pc[p * 4 + 1] - fr->mcy;
-			f32 lat   = fminf(fmaxf(0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r), 0.0f), 1.0f);
-			f32 wz    = 0.65f - 0.25f * s01;
-			f32 wlat  = 0.35f * s01;
-			f32 wrnd  = 0.35f - 0.10f * s01;
-			fr->t0[p] = start + spread * (wrnd * fracture_rnd(fr, p * 5.31f + 2.0f) + wz * (collapse == FRACTURE_COLLAPSE_BOTTOM ? zn : (1.0f - zn)) + wlat * lat);
+			f32 *s = fr->st + p * FRACTURE_BS;
+			s[0]   = pc[p * 4];
+			s[1]   = pc[p * 4 + 1];
+			s[2]   = pc[p * 4 + 2];
+			s[6]   = 1.0f;
+			f32 zn = (pc[p * 4 + 2] - bmin[2]) / hz;
+			f32 ox = pc[p * 4] - fr->mcx, oy = pc[p * 4 + 1] - fr->mcy;
+			f32 lat  = fminf(fmaxf(0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r), 0.0f), 1.0f);
+			f32 wz   = 0.65f - 0.25f * s01;
+			f32 wlat = 0.35f * s01;
+			f32 wrnd = 0.35f - 0.10f * s01;
+			fr->t0[p] =
+			    start + spread * (wrnd * fracture_rnd(fr, p * 5.31f + 2.0f) + wz * (collapse == FRACTURE_COLLAPSE_BOTTOM ? zn : (1.0f - zn)) + wlat * lat);
 		}
 
 		free(ta);
@@ -2291,12 +2292,25 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 #define FRACTURE_GPU_SLOTS 16
 
 enum {
-	FR_S_ST = 0, FR_S_PROP = 1, FR_S_META = 2, FR_S_LP = 3, FR_S_LG = 4,
-	FR_S_HCNT = 5, FR_S_HBKT = 6, FR_S_NC = 7, FR_S_CT = 8, FR_S_ACC = 9,
+	FR_S_ST   = 0,
+	FR_S_PROP = 1,
+	FR_S_META = 2,
+	FR_S_LP   = 3,
+	FR_S_LG   = 4,
+	FR_S_HCNT = 5,
+	FR_S_HBKT = 6,
+	FR_S_NC   = 7,
+	FR_S_CT   = 8,
+	FR_S_ACC  = 9,
 };
 enum {
-	FR_K_FORCES = 0, FR_K_CLEAR = 1, FR_K_HASH = 2, FR_K_DETECT = 3,
-	FR_K_SOLVE = 4, FR_K_APPLY = 5, FR_K_INTEGRATE = 6,
+	FR_K_FORCES    = 0,
+	FR_K_CLEAR     = 1,
+	FR_K_HASH      = 2,
+	FR_K_DETECT    = 3,
+	FR_K_SOLVE     = 4,
+	FR_K_APPLY     = 5,
+	FR_K_INTEGRATE = 6,
 };
 
 typedef struct {
@@ -2355,8 +2369,8 @@ static void fracture_gpu_init(mesh_fracture_t *fr) {
 		}
 	}
 
-	i32 np = fr->np;
-	i32 ng = fr->gs[np];
+	i32 np      = fr->np;
+	i32 ng      = fr->gs[np];
 	f32 max_rad = 0.05f;
 	for (i32 b = 0; b < np; b++) {
 		if (fr->rad[b] > max_rad) {
@@ -2366,16 +2380,8 @@ static void fracture_gpu_init(mesh_fracture_t *fr) {
 	fr->gpu_inv_cell = 1.0f / fmaxf(max_rad * 2.0f, 0.05f);
 
 	u64 sizes[10] = {
-	    (u64)np * FRACTURE_BS,
-	    (u64)np * 4,
-	    (u64)np * 4,
-	    (u64)np * FRACTURE_K * 3,
-	    (u64)math_max(ng, 1) * 3,
-	    2048,
-	    2048 * 32,
-	    1,
-	    (u64)FRACTURE_GPU_MAXC * 16,
-	    (u64)np * 8,
+	    (u64)np * FRACTURE_BS,       (u64)np * 4, (u64)np * 4, (u64)np * FRACTURE_K * 3, (u64)math_max(ng, 1) * 3, 2048, 2048 * 32, 1,
+	    (u64)FRACTURE_GPU_MAXC * 16, (u64)np * 8,
 	};
 	u64 at = FRACTURE_GPU_SLOTS;
 	memset(fr->gpu_slots, 0, sizeof(fr->gpu_slots));
@@ -2413,10 +2419,10 @@ static void fracture_gpu_init(mesh_fracture_t *fr) {
 }
 
 static void fracture_gpu_frame(mesh_fracture_t *fr, f32 dt) {
-	i32    np  = fr->np;
-	vec4_t g   = physics_get_gravity();
-	f32    sdt = dt / FRACTURE_SUB;
-	fracture_gpu_const_t k = {
+	i32                  np  = fr->np;
+	vec4_t               g   = physics_get_gravity();
+	f32                  sdt = dt / FRACTURE_SUB;
+	fracture_gpu_const_t k   = {
 	    .counts = {(u32)np, FRACTURE_GPU_MAXC, fr->gpu_has_ground ? 1u : 0u, (u32)fr->mode},
 	    .grav   = {g.x, g.y, g.z, sdt},
 	    .params = {fr->gpu_inv_cell, fr->mode == FRACTURE_MODE_SOLID ? 0.78f : 0.6f, fr->mode == FRACTURE_MODE_SOLID ? 0.12f : 0.25f, fr->gpu_ground_z},
@@ -2844,7 +2850,7 @@ mesh_geo_t *mesh_fracture_node_eval(ui_node_t *node) {
 			f32 e1x = op[(w + 2) * 3] - x, e1y = op[(w + 2) * 3 + 1] - y, e1z = op[(w + 2) * 3 + 2] - z;
 			f32 e2x = op[(w + 1) * 3] - x, e2y = op[(w + 1) * 3 + 1] - y, e2z = op[(w + 1) * 3 + 2] - z;
 			f32 nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-			f32 nl = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 0.000001f);
+			f32 nl              = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 0.000001f);
 			f32 eu              = it[s2 * 2] - it[s * 2];
 			f32 ev              = it[s2 * 2 + 1] - it[s * 2 + 1];
 			ot[w * 2]           = it[s * 2];
@@ -3012,8 +3018,8 @@ bool mesh_fracture_shell_build(mesh_fracture_t *fr, mesh_object_t *o, ui_node_t 
 		ic[p] += 24;
 
 		for (i32 k = 0; k < 3; ++k) {
-			i32 s  = (i32)ii[t * 3 + k];
-			f32 x  = ip[s * 3] - cx, y = ip[s * 3 + 1] - cy, z = ip[s * 3 + 2] - cz;
+			i32 s = (i32)ii[t * 3 + k];
+			f32 x = ip[s * 3] - cx, y = ip[s * 3 + 1] - cy, z = ip[s * 3 + 2] - cz;
 			f32 ix = x - inn[s * 3] * th[s], iy = y - inn[s * 3 + 1] * th[s], iz = z - inn[s * 3 + 2] * th[s];
 			i32 kn               = k == 2 ? 0 : k + 1;
 			i32 j                = k + 3;
@@ -3031,36 +3037,36 @@ bool mesh_fracture_shell_build(mesh_fracture_t *fr, mesh_object_t *o, ui_node_t 
 				on[(gv + k) * 3 + a] = inn[s * 3 + a];
 				on[(gv + j) * 3 + a] = -inn[s * 3 + a];
 			}
-			i32 w                = gv + 6 + k * 4;
-			i32 lw               = lv + 6 + k * 4;
-			i32 s2               = (i32)ii[t * 3 + kn];
-			f32 x2               = ip[s2 * 3] - cx, y2 = ip[s2 * 3 + 1] - cy, z2 = ip[s2 * 3 + 2] - cz;
-			op[w * 3]            = x;
-			op[w * 3 + 1]        = y;
-			op[w * 3 + 2]        = z;
-			op[(w + 1) * 3]      = x2;
-			op[(w + 1) * 3 + 1]  = y2;
-			op[(w + 1) * 3 + 2]  = z2;
-			op[(w + 2) * 3]      = ix;
-			op[(w + 2) * 3 + 1]  = iy;
-			op[(w + 2) * 3 + 2]  = iz;
-			op[(w + 3) * 3]      = x2 - inn[s2 * 3] * th[s2];
-			op[(w + 3) * 3 + 1]  = y2 - inn[s2 * 3 + 1] * th[s2];
-			op[(w + 3) * 3 + 2]  = z2 - inn[s2 * 3 + 2] * th[s2];
-			f32 e1x              = op[(w + 2) * 3] - x, e1y = op[(w + 2) * 3 + 1] - y, e1z = op[(w + 2) * 3 + 2] - z;
-			f32 e2x              = x2 - x, e2y = y2 - y, e2z = z2 - z;
-			f32 nx               = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-			f32 nl               = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 0.000001f);
-			f32 eu               = it[s2 * 2] - it[s * 2];
-			f32 ev               = it[s2 * 2 + 1] - it[s * 2 + 1];
-			ot[w * 2]            = it[s * 2];
-			ot[w * 2 + 1]        = it[s * 2 + 1];
-			ot[(w + 1) * 2]      = it[s2 * 2];
-			ot[(w + 1) * 2 + 1]  = it[s2 * 2 + 1];
-			ot[(w + 2) * 2]      = it[s * 2] - ev * 0.5f;
-			ot[(w + 2) * 2 + 1]  = it[s * 2 + 1] + eu * 0.5f;
-			ot[(w + 3) * 2]      = it[s2 * 2] - ev * 0.5f;
-			ot[(w + 3) * 2 + 1]  = it[s2 * 2 + 1] + eu * 0.5f;
+			i32 w  = gv + 6 + k * 4;
+			i32 lw = lv + 6 + k * 4;
+			i32 s2 = (i32)ii[t * 3 + kn];
+			f32 x2 = ip[s2 * 3] - cx, y2 = ip[s2 * 3 + 1] - cy, z2 = ip[s2 * 3 + 2] - cz;
+			op[w * 3]           = x;
+			op[w * 3 + 1]       = y;
+			op[w * 3 + 2]       = z;
+			op[(w + 1) * 3]     = x2;
+			op[(w + 1) * 3 + 1] = y2;
+			op[(w + 1) * 3 + 2] = z2;
+			op[(w + 2) * 3]     = ix;
+			op[(w + 2) * 3 + 1] = iy;
+			op[(w + 2) * 3 + 2] = iz;
+			op[(w + 3) * 3]     = x2 - inn[s2 * 3] * th[s2];
+			op[(w + 3) * 3 + 1] = y2 - inn[s2 * 3 + 1] * th[s2];
+			op[(w + 3) * 3 + 2] = z2 - inn[s2 * 3 + 2] * th[s2];
+			f32 e1x = op[(w + 2) * 3] - x, e1y = op[(w + 2) * 3 + 1] - y, e1z = op[(w + 2) * 3 + 2] - z;
+			f32 e2x = x2 - x, e2y = y2 - y, e2z = z2 - z;
+			f32 nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+			f32 nl              = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 0.000001f);
+			f32 eu              = it[s2 * 2] - it[s * 2];
+			f32 ev              = it[s2 * 2 + 1] - it[s * 2 + 1];
+			ot[w * 2]           = it[s * 2];
+			ot[w * 2 + 1]       = it[s * 2 + 1];
+			ot[(w + 1) * 2]     = it[s2 * 2];
+			ot[(w + 1) * 2 + 1] = it[s2 * 2 + 1];
+			ot[(w + 2) * 2]     = it[s * 2] - ev * 0.5f;
+			ot[(w + 2) * 2 + 1] = it[s * 2 + 1] + eu * 0.5f;
+			ot[(w + 3) * 2]     = it[s2 * 2] - ev * 0.5f;
+			ot[(w + 3) * 2 + 1] = it[s2 * 2 + 1] + eu * 0.5f;
 			for (i32 q = 0; q < 4; ++q) {
 				on[(w + q) * 3]     = nx / nl;
 				on[(w + q) * 3 + 1] = ny / nl;

@@ -91,9 +91,9 @@ void ops_physics_apply_stage(stage_t *stage) {
 
 	// Drop the bodies which are no longer in the stage
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		object_t       *o     = g_project->_->paint_objects->buffer[i]->base;
+		object_t      *o     = g_project->_->paint_objects->buffer[i]->base;
 		ops_physics_t *p     = ops_physics_find(o);
-		i32             shape = p != NULL ? p->shape : -1;
+		i32            shape = p != NULL ? p->shape : -1;
 		if (o->_->body == NULL || (shape >= 0 && ops_physics_in_stage_of(stage, o))) {
 			continue;
 		}
@@ -102,9 +102,9 @@ void ops_physics_apply_stage(stage_t *stage) {
 	}
 
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		object_t       *o     = g_project->_->paint_objects->buffer[i]->base;
+		object_t      *o     = g_project->_->paint_objects->buffer[i]->base;
 		ops_physics_t *p     = ops_physics_find(o);
-		i32             shape = p != NULL ? p->shape : -1;
+		i32            shape = p != NULL ? p->shape : -1;
 		if (shape < 0 || !ops_physics_in_stage_of(stage, o)) {
 			continue;
 		}

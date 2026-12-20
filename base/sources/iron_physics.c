@@ -107,26 +107,26 @@ typedef struct {
 	int    active;
 } terrain_t;
 
-static sphere_t      *spheres;
-static box_t         *boxes;
-static int            sphere_count;
-static int            box_count;
-static int            sphere_cap;
-static int            box_cap;
-static physics_pair_t null_pair;
-static mesh_t        *meshes;
-static field_t       *fields;
-static int            field_count;
-static int            field_cap;
-static int            collider_version;
-static int            mesh_count;
-static int            mesh_cap;
+static sphere_t        *spheres;
+static box_t           *boxes;
+static int              sphere_count;
+static int              box_count;
+static int              sphere_cap;
+static int              box_cap;
+static physics_pair_t   null_pair;
+static mesh_t          *meshes;
+static field_t         *fields;
+static int              field_count;
+static int              field_cap;
+static int              collider_version;
+static int              mesh_count;
+static int              mesh_cap;
 static terrain_t        terrain;
 static physics_ocean_t *active_ocean       = NULL;
 static aabb_t           root_bounds        = {{-10, -10, -10}, {10, 10, 10}};
-static float          physics_bounciness = 0.0f;
-static float          physics_friction   = 0.01f;
-static vec4_t         physics_gravity    = {0.0f, 0.0f, GRAVITY};
+static float            physics_bounciness = 0.0f;
+static float            physics_friction   = 0.01f;
+static vec4_t           physics_gravity    = {0.0f, 0.0f, GRAVITY};
 
 static inline aabb_t merge_aabbs(aabb_t a, aabb_t b) {
 	return (aabb_t){.min = {fminf(a.min.x, b.min.x), fminf(a.min.y, b.min.y), fminf(a.min.z, b.min.z)},
@@ -1155,8 +1155,7 @@ physics_ocean_t *physics_get_ocean(void) {
 
 // Vertical downward hit against static mesh BVH for ocean shoreline / obstacle depth
 static void bvh_highest_z(bvh_node_t *node, float x, float y, float max_z, float *best_z, int *hit) {
-	if (node == NULL || x < node->bounds.min.x || x > node->bounds.max.x || y < node->bounds.min.y || y > node->bounds.max.y ||
-	    node->bounds.max.z < *best_z) {
+	if (node == NULL || x < node->bounds.min.x || x > node->bounds.max.x || y < node->bounds.min.y || y > node->bounds.max.y || node->bounds.max.z < *best_z) {
 		return;
 	}
 	if (!node->is_leaf) {
@@ -1185,9 +1184,9 @@ static void bvh_highest_z(bvh_node_t *node, float x, float y, float max_z, float
 }
 
 int physics_static_depth(float x, float y, float base_z, float *out_depth) {
-	float best_z = -FLT_MAX;
-	int   hit    = 0;
-	float ground;
+	float  best_z = -FLT_MAX;
+	int    hit    = 0;
+	float  ground;
 	vec4_t normal;
 	if (terrain_sample(x, y, &ground, &normal)) {
 		best_z = ground;
@@ -1288,11 +1287,11 @@ static void ocean_apply_buoyancy(physics_ocean_t *o, float h) {
 			d = 2.0f * s->radius;
 		}
 		// Exact submerged spherical cap volume
-		float v_sub = (3.14159265f / 3.0f) * d * d * (3.0f * s->radius - d);
-		float v_tot = (4.0f / 3.0f) * 3.14159265f * s->radius * s->radius * s->radius;
-		float frac  = v_tot > 1e-8f ? v_sub / v_tot : 0.0f;
-		vec4_t buoy = vec4_mult(up_g, (rho * v_sub / s->mass) * h);
-		s->velocity = vec4_add(s->velocity, buoy);
+		float  v_sub = (3.14159265f / 3.0f) * d * d * (3.0f * s->radius - d);
+		float  v_tot = (4.0f / 3.0f) * 3.14159265f * s->radius * s->radius * s->radius;
+		float  frac  = v_tot > 1e-8f ? v_sub / v_tot : 0.0f;
+		vec4_t buoy  = vec4_mult(up_g, (rho * v_sub / s->mass) * h);
+		s->velocity  = vec4_add(s->velocity, buoy);
 		// Implicit drag toward orbital water velocity
 		float k     = 1.0f - expf(-3.5f * frac * h);
 		s->velocity = vec4_add(s->velocity, vec4_mult(vec4_sub(wvel, s->velocity), k));
@@ -1352,7 +1351,7 @@ static void ocean_apply_buoyancy(physics_ocean_t *o, float h) {
 			}
 		}
 		if (sub_total > 0.0f) {
-			float ad = expf(-3.0f * sub_total * h);
+			float ad   = expf(-3.0f * sub_total * h);
 			b->angular = vec4_mult(b->angular, ad);
 		}
 	}

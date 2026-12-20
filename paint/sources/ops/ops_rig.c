@@ -225,15 +225,15 @@ static void rig_skin_matrix(rig_t *r, i32 i, f32 *out) {
 
 typedef struct rig_blob_view {
 	ops_skin_header_t *h;
-	u32                 size; // Skin part without the bone section
-	f32                *pos;
-	f32                *nor;
-	f32                *tex;
-	u32                *ind;
-	u16                *joints;
-	f32                *weights;
-	f32                *mats;
-	u32                *rig; // Magic and rig id, NULL when not bound to a rig
+	u32                size; // Skin part without the bone section
+	f32               *pos;
+	f32               *nor;
+	f32               *tex;
+	u32               *ind;
+	u16               *joints;
+	f32               *weights;
+	f32               *mats;
+	u32               *rig; // Magic and rig id, NULL when not bound to a rig
 } rig_blob_view_t;
 
 static bool rig_blob_view(buffer_t *blob, rig_blob_view_t *v) {
@@ -242,17 +242,17 @@ static bool rig_blob_view(buffer_t *blob, rig_blob_view_t *v) {
 		return false;
 	}
 	ops_skin_header_t *h = s.h;
-	v->h                  = h;
-	v->size               = ops_skin_size(h->vertex_count, h->index_count, h->joint_count, h->frame_count, h->name_len);
-	v->pos                = s.pos;
-	v->nor                = s.nor;
-	v->tex                = s.tex;
-	v->ind                = s.ind;
-	v->joints             = s.joints;
-	v->weights            = s.weights;
-	v->mats               = s.mats;
-	u32 off               = v->size + 4 + h->joint_count * 7 * 4;
-	v->rig                = (blob->length >= off + 8 && *(u32 *)(blob->buffer + off) == RIG_MAGIC) ? (u32 *)(blob->buffer + off) : NULL;
+	v->h                 = h;
+	v->size              = ops_skin_size(h->vertex_count, h->index_count, h->joint_count, h->frame_count, h->name_len);
+	v->pos               = s.pos;
+	v->nor               = s.nor;
+	v->tex               = s.tex;
+	v->ind               = s.ind;
+	v->joints            = s.joints;
+	v->weights           = s.weights;
+	v->mats              = s.mats;
+	u32 off              = v->size + 4 + h->joint_count * 7 * 4;
+	v->rig               = (blob->length >= off + 8 && *(u32 *)(blob->buffer + off) == RIG_MAGIC) ? (u32 *)(blob->buffer + off) : NULL;
 	return v->rig != NULL;
 }
 
@@ -860,7 +860,7 @@ i32 rig_selected() {
 // Binding
 
 static bool rig_mesh_rest(mesh_object_t *o, i32 *vc, f32 **pos, f32 **nor, f32 **tex, i32 *ic, u32 **ind) {
-	mesh_data_t     *md = o->data;
+	mesh_data_t    *md = o->data;
 	ops_skin_view_t sv;
 	if (md->_->skin_blob != NULL && ops_skin_view(md->_->skin_blob, &sv)) {
 		// Already skinned, take the rest mesh

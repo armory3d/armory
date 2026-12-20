@@ -19,11 +19,11 @@ static u8             render_path_raytrace_override_const_rgba[OVERRIDE_MAX][3][
 static gpu_texture_t *render_path_raytrace_override_const_tex[OVERRIDE_MAX][3];
 static bool           render_path_raytrace_override_has_rt[OVERRIDE_MAX][3];
 static bool           render_path_raytrace_override_scratch_alloc[3];
-static i32            render_path_raytrace_override_count  = 0;
-static char          *render_path_raytrace_override_format = NULL;
-static i32            render_path_raytrace_override_width  = 0;
-static i32            render_path_raytrace_override_height = 0;
-static i32            render_path_raytrace_override_frame  = -1;
+static i32            render_path_raytrace_override_count     = 0;
+static char          *render_path_raytrace_override_format    = NULL;
+static i32            render_path_raytrace_override_width     = 0;
+static i32            render_path_raytrace_override_height    = 0;
+static i32            render_path_raytrace_override_frame     = -1;
 static i32            render_path_raytrace_override_dirty_mat = -1; // -1 none, >=0 single material, -2 all
 
 #define ENV_CDF_W 256
@@ -33,14 +33,14 @@ static i32            render_path_raytrace_override_dirty_mat = -1; // -1 none, 
 gpu_texture_t *render_path_raytrace_env_cdf      = NULL;
 static char   *render_path_raytrace_env_cdf_file = NULL;
 
-static u32  render_path_raytrace_grain_mask   = 0; // Geometries rendered as grains, bit per geometry index
-static u32  render_path_raytrace_volume_mask  = 0; // Geometries of smoke and fire, holding the grid and sparks
-static u32  render_path_raytrace_volume_list  = 0; // Their geometry indices, 5 bits each
-static i32  render_path_raytrace_volume_count = 0;
-static u32  render_path_raytrace_matid_mask   = 0; // Geometries with emission or subsurface (bit 22 = overflow for g >= 22)
-static u32  render_path_raytrace_medium_mask  = 0; // Geometries with subsurface medium (bit 22 = overflow for g >= 22)
-static u32  render_path_raytrace_trans_mask   = 0; // Geometries with opacity < 1 (bit 22 = overflow for g >= 22)
-static u32  render_path_raytrace_hair_mask    = 0; // Geometries shaded with Marschner hair BSDF in full path tracer (bit 22 = overflow)
+static u32 render_path_raytrace_grain_mask   = 0; // Geometries rendered as grains, bit per geometry index
+static u32 render_path_raytrace_volume_mask  = 0; // Geometries of smoke and fire, holding the grid and sparks
+static u32 render_path_raytrace_volume_list  = 0; // Their geometry indices, 5 bits each
+static i32 render_path_raytrace_volume_count = 0;
+static u32 render_path_raytrace_matid_mask   = 0; // Geometries with emission or subsurface (bit 22 = overflow for g >= 22)
+static u32 render_path_raytrace_medium_mask  = 0; // Geometries with subsurface medium (bit 22 = overflow for g >= 22)
+static u32 render_path_raytrace_trans_mask   = 0; // Geometries with opacity < 1 (bit 22 = overflow for g >= 22)
+static u32 render_path_raytrace_hair_mask    = 0; // Geometries shaded with Marschner hair BSDF in full path tracer (bit 22 = overflow)
 #define VOLUME_MAX 4
 
 // Geometry index as the backend assigns it, one per distinct vertex buffer
@@ -751,8 +751,8 @@ static bool render_path_raytrace_override_is_dynamic(mesh_data_t *data, bool inc
 				if (string_equals(tu->link, "_texocean_shade")) {
 					return true;
 				}
-				if (include_layers && (starts_with(tu->link, "_texpaint") || starts_with(tu->link, "_texblur_") ||
-				                       starts_with(tu->link, "_texwarp_") || starts_with(tu->link, "_texbake_"))) {
+				if (include_layers && (starts_with(tu->link, "_texpaint") || starts_with(tu->link, "_texblur_") || starts_with(tu->link, "_texwarp_") ||
+				                       starts_with(tu->link, "_texbake_"))) {
 					return true;
 				}
 			}
@@ -858,23 +858,23 @@ static void render_path_raytrace_update_overrides() {
 	}
 	bool prev_const[OVERRIDE_MAX][3];
 	memcpy(prev_const, render_path_raytrace_override_const, sizeof(prev_const));
-	bool recreated                      = render_path_raytrace_override_targets(count, slot_const, slot_rgba);
-	bool frame_changed                  = render_path_raytrace_override_frame != tab_timeline_selected_frame;
-	render_path_raytrace_override_frame = tab_timeline_selected_frame;
-	i32 dirty_mat                       = render_path_raytrace_override_dirty_mat;
+	bool recreated                          = render_path_raytrace_override_targets(count, slot_const, slot_rgba);
+	bool frame_changed                      = render_path_raytrace_override_frame != tab_timeline_selected_frame;
+	render_path_raytrace_override_frame     = tab_timeline_selected_frame;
+	i32 dirty_mat                           = render_path_raytrace_override_dirty_mat;
 	render_path_raytrace_override_dirty_mat = -1;
 	for (i32 i = 0; i < count; ++i) {
 		// New topology brings new uvs, as for the simulated meshes rebuilt every frame (unused for shared atlas_uv quads)
 		u32  topology   = shared[i] ? 0 : data[i]->_->index_buffer->version;
 		bool const_flip = prev_const[i][0] != slot_const[i][0] || prev_const[i][1] != slot_const[i][1] || prev_const[i][2] != slot_const[i][2];
 		bool mat_dirty  = dirty_mat == -2 || (dirty_mat >= 0 && dirty_mat == material[i]);
-		bool rt_dirty   = !render_path_raytrace_is_bake &&
-		                  ((g_context->rtdirty == 1 || g_context->rtdirty == 2) || mat_dirty ||
-		                   ((g_context->rtdirty == 3 || frame_changed) && render_path_raytrace_override_is_dynamic(data[i], false)) ||
-		                   (g_context->rtdirty == 4 && render_path_raytrace_override_is_dynamic(data[i], true)));
-		bool changed    = rt_dirty || recreated || const_flip || i >= render_path_raytrace_override_count ||
-		                  render_path_raytrace_override_shared[i] != shared[i] || render_path_raytrace_override_material[i] != material[i] ||
-		                  (!shared[i] && (render_path_raytrace_override_data[i] != data[i] || render_path_raytrace_override_topology[i] != topology));
+		bool rt_dirty =
+		    !render_path_raytrace_is_bake && ((g_context->rtdirty == 1 || g_context->rtdirty == 2) || mat_dirty ||
+			                                  ((g_context->rtdirty == 3 || frame_changed) && render_path_raytrace_override_is_dynamic(data[i], false)) ||
+			                                  (g_context->rtdirty == 4 && render_path_raytrace_override_is_dynamic(data[i], true)));
+		bool changed = rt_dirty || recreated || const_flip || i >= render_path_raytrace_override_count ||
+		               render_path_raytrace_override_shared[i] != shared[i] || render_path_raytrace_override_material[i] != material[i] ||
+		               (!shared[i] && (render_path_raytrace_override_data[i] != data[i] || render_path_raytrace_override_topology[i] != topology));
 		render_path_raytrace_override_data[i]     = data[i];
 		render_path_raytrace_override_material[i] = material[i];
 		render_path_raytrace_override_shared[i]   = shared[i];
@@ -987,11 +987,11 @@ static bool render_path_raytrace_add_volume(mesh_object_t *po, i32 g) {
 	render_path_raytrace_volume_look(po, color, &sigma);
 	f32 sim_time = (f32)tab_timeline_selected_frame / (f32)math_max(1, tab_timeline_get_frame_rate());
 	f32 rec[20]  = {
-	     v->min[0],     v->min[1],     v->min[2],     v->cell,     // Grid corner, cell size
-	     v->n[0],       v->n[1],       v->n[2],       0.0f,        // Cells
-	     color[0],      color[1],      color[2],      sigma,       // Smoke
-	     v->box_min[0], v->box_min[1], v->box_min[2], v->emission, // Box around the gas, flame glow
-	     v->box_max[0], v->box_max[1], v->box_max[2], sim_time,
+	    v->min[0],     v->min[1],     v->min[2],     v->cell,     // Grid corner, cell size
+	    v->n[0],       v->n[1],       v->n[2],       0.0f,        // Cells
+	    color[0],      color[1],      color[2],      sigma,       // Smoke
+	    v->box_min[0], v->box_min[1], v->box_min[2], v->emission, // Box around the gas, flame glow
+	    v->box_max[0], v->box_max[1], v->box_max[2], sim_time,
 	};
 	if (v->record == NULL || memcmp(v->record_data, rec, sizeof(rec)) != 0) {
 		if (v->record != NULL) {
@@ -1215,10 +1215,10 @@ void render_path_raytrace_commands(bool use_live_layer) {
 	static gpu_texture_t *render_path_raytrace_last_expa = NULL;
 	bool                  envmap_changed                 = render_path_raytrace_last_envmap != saved_envmap;
 	slot_layer_t         *l0                             = g_project->_->layers->length > 0 ? g_project->_->layers->buffer[0] : NULL;
-	bool                  exp_stale                      = layers_expa == NULL || layers_expa != render_path_raytrace_last_expa ||
-	                                  (l0 != NULL && l0->texpaint != NULL &&
-	                                   (layers_expa->width != l0->texpaint->width || layers_expa->height != l0->texpaint->height ||
-	                                    layers_expa->format != l0->texpaint->format));
+	bool                  exp_stale =
+	    layers_expa == NULL || layers_expa != render_path_raytrace_last_expa ||
+	    (l0 != NULL && l0->texpaint != NULL &&
+		 (layers_expa->width != l0->texpaint->width || layers_expa->height != l0->texpaint->height || layers_expa->format != l0->texpaint->format));
 
 	////
 	if (envmap_changed || exp_stale) {
@@ -1299,7 +1299,8 @@ void render_path_raytrace_commands(bool use_live_layer) {
 			else {
 				for (i32 i = 0; i < render_path_raytrace_override_count; ++i) {
 					bool mat_dirty = dirty_mat >= 0 && dirty_mat == render_path_raytrace_override_material[i];
-					if (mat_dirty || ((g_context->rtdirty == 3 || frame_changed) && render_path_raytrace_override_is_dynamic(render_path_raytrace_override_data[i], false))) {
+					if (mat_dirty || ((g_context->rtdirty == 3 || frame_changed) &&
+					                  render_path_raytrace_override_is_dynamic(render_path_raytrace_override_data[i], false))) {
 						render_path_raytrace_override_dirty[i] = true;
 					}
 				}
@@ -1433,8 +1434,8 @@ void render_path_raytrace_raytrace_init(char *shader_name, bool build) {
 	     (!render_path_raytrace_overrides_visible() && !moving && !ops_mesh_merged_partial() && !render_path_raytrace_special_visible()))) {
 		render_path_raytrace_override_count = 0;
 		render_path_raytrace_override_free_all();
-		transform_t *t                      = merged->base->transform;
-		t->scale_world                      = merged->data->scale_pos;
+		transform_t *t = merged->base->transform;
+		t->scale_world = merged->data->scale_pos;
 		transform_build_matrix(t);
 		_gpu_raytrace_as_add(merged->data->_->vertex_buffer, merged->data->_->index_buffer, t->world_unpack, NULL);
 		if (painted_flags & 3u) {

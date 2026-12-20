@@ -337,8 +337,8 @@ void context_init_tool() {
 }
 
 void context_select_paint_object(mesh_object_t *o) {
-	ui_header_handle->redraws  = 2;
-	g_context->paint_object    = o;
+	ui_header_handle->redraws = 2;
+	g_context->paint_object   = o;
 	ops_uv_uvmap_cached       = false;
 	ops_uv_trianglemap_cached = false;
 	ops_uv_dilatemap_cached   = false;

@@ -17,16 +17,24 @@ static char *hair_node_write(ui_node_t *node) {
 		char *rand_col_in  = parser_material_parse_value_input(node->inputs->buffer[7], false);
 
 		// Physical melanin pigment absorption (Chiang 2016 eumelanin + pheomelanin) when Melanin > 0, else direct Color
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_col = clamp(%s, float3(0.002, 0.002, 0.002), float3(1.0, 1.0, 1.0));", store, base_col));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float3 %s_col = clamp(%s, float3(0.002, 0.002, 0.002), float3(1.0, 1.0, 1.0));", store, base_col));
 		parser_material_write(parser_material_kong, string_tmp("float %s_mel = clamp(%s, 0.0, 1.0);", store, melanin_in));
-		parser_material_write(parser_material_kong, string_tmp("if (%s_mel > 0.001) { float %s_red = clamp(%s, 0.0, 1.0); float %s_conc = -log(max(1.0 - %s_mel * 0.995, 0.005)); float3 %s_sig = (%s_conc * (1.0 - %s_red)) * float3(0.419, 0.697, 1.37) + (%s_conc * %s_red) * float3(0.187, 0.400, 1.05); float3 %s_mlin = exp(-%s_sig * 1.6); float3 %s_msrgb = pow(max(%s_mlin, float3(0.0001, 0.0001, 0.0001)), float3(0.4545, 0.4545, 0.4545)); %s_col = lerp(%s_col, %s_msrgb, clamp(%s_mel * 10.0, 0.0, 1.0)); }", store, store, redness_in, store, store, store, store, store, store, store, store, store, store, store, store, store, store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("if (%s_mel > 0.001) { float %s_red = clamp(%s, 0.0, 1.0); float %s_conc = -log(max(1.0 - %s_mel * 0.995, 0.005)); "
+		                                 "float3 %s_sig = (%s_conc * (1.0 - %s_red)) * float3(0.419, 0.697, 1.37) + (%s_conc * %s_red) * float3(0.187, 0.400, "
+		                                 "1.05); float3 %s_mlin = exp(-%s_sig * 1.6); float3 %s_msrgb = pow(max(%s_mlin, float3(0.0001, 0.0001, 0.0001)), "
+		                                 "float3(0.4545, 0.4545, 0.4545)); %s_col = lerp(%s_col, %s_msrgb, clamp(%s_mel * 10.0, 0.0, 1.0)); }",
+		                                 store, store, redness_in, store, store, store, store, store, store, store, store, store, store, store, store, store,
+		                                 store, store));
 
 		// Pack hair BSDF parameters into standard PBR channels for the full path tracer:
 		// Occlusion = Radial Roughness, Roughness = Longitudinal Roughness, Metallic = Coat, Normal = (Shift, Random Color, 0.15 marker)
 		parser_material_write(parser_material_kong, string_tmp("float %s_occ = clamp(%s, 0.05, 1.0);", store, rad_rough_in));
 		parser_material_write(parser_material_kong, string_tmp("float %s_rough = clamp(%s, 0.05, 1.0);", store, rough_in));
 		parser_material_write(parser_material_kong, string_tmp("float %s_met = clamp(%s, 0.0, 1.0);", store, coat_in));
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_nor = float3(clamp(%s, 0.0, 1.0), clamp(%s, 0.0, 1.0), 0.15);", store, shift_in, rand_col_in));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float3 %s_nor = float3(clamp(%s, 0.0, 1.0), clamp(%s, 0.0, 1.0), 0.15);", store, shift_in, rand_col_in));
 	}
 	return store;
 }

@@ -286,17 +286,22 @@ static char *ocean_node_write(ui_node_t *node) {
 
 		char *uv_src = parser_material_atlas_uv ? "tex_coord_atlas" : "tex_coord";
 		parser_material_write(parser_material_kong, string_tmp("float2 %s_uv = float2(frac(%s.x), 1.0 - frac(%s.y));", store, uv_src, uv_src));
-		parser_material_write(parser_material_kong, string_tmp("float2 %s_half = float2(0.5, 0.5) / max(constants.texocean_shade_size, float2(1.0, 1.0));", store));
-		parser_material_write(parser_material_kong, string_tmp("float2 %s_suv = clamp(%s_uv, %s_half, float2(1.0, 1.0) - %s_half);", store, store, store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float2 %s_half = float2(0.5, 0.5) / max(constants.texocean_shade_size, float2(1.0, 1.0));", store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float2 %s_suv = clamp(%s_uv, %s_half, float2(1.0, 1.0) - %s_half);", store, store, store, store));
 		parser_material_write(parser_material_kong, string_tmp("float4 %s_s = float4(0.5, 0.5, 0.0, 0.5);", store));
-		parser_material_write(parser_material_kong, string_tmp("if (constants.texocean_shade_size.x > 1.5) { %s_s = sample_lod(texocean_shade, sampler_linear, %s_suv, 0.0); }", store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("if (constants.texocean_shade_size.x > 1.5) { %s_s = sample_lod(texocean_shade, sampler_linear, %s_suv, 0.0); }",
+		                                 store, store));
 
 		// Dense creamy micro-froth seafoam + lacy cellular webbing + hollow glassy soap bubbles
 		parser_material_write(parser_material_kong, string_tmp("float %s_t = constants.ocean_frame / 24.0;", store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_dscale = max(%s, 0.5);", store, detail_scale));
 		parser_material_write(parser_material_kong, string_tmp("float2 %s_fp = %s_uv * (%s_dscale * 0.58);", store, store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_raw_foam = clamp(%s_s.b * (%s), 0.0, 1.8);", store, store, foam_mult));
-		parser_material_write(parser_material_kong, string_tmp("ocean_foam_res %s_fe = ocean_foam_eval(%s_fp, %s_raw_foam, %s_t);", store, store, store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("ocean_foam_res %s_fe = ocean_foam_eval(%s_fp, %s_raw_foam, %s_t);", store, store, store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_foam = %s_fe.foam;", store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_bao = %s_fe.bao;", store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_frough = %s_fe.frough;", store, store));
@@ -307,10 +312,14 @@ static char *ocean_node_write(ui_node_t *node) {
 		parser_material_write(parser_material_kong, string_tmp("float %s_wvis = smoothstep(0.02, 0.24, %s_s.a);", store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_crest = smoothstep(0.42, 0.82, %s_s.a);", store, store));
 		parser_material_write(parser_material_kong, string_tmp("float3 %s_deep = (%s) * float3(0.84, 0.96, 1.0);", store, water_col));
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_shallow = min((%s) * float3(1.06, 1.10, 1.06), float3(1.0, 1.0, 1.0));", store, water_col));
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_wcol = lerp(float3(1.0, 1.0, 1.0), lerp(%s_deep, %s_shallow, %s_crest), %s_wvis);", store, store, store, store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float3 %s_shallow = min((%s) * float3(1.06, 1.10, 1.06), float3(1.0, 1.0, 1.0));", store, water_col));
+		parser_material_write(parser_material_kong, string_tmp("float3 %s_wcol = lerp(float3(1.0, 1.0, 1.0), lerp(%s_deep, %s_shallow, %s_crest), %s_wvis);",
+		                                                       store, store, store, store, store));
 		// Luminous creamy snow-white foam with soft pearly cool-white pillow & micro-froth depth (no dark marble outlines)
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_fshaded = clamp((%s) * lerp(float3(0.72, 0.76, 0.81), float3(1.05, 1.05, 1.04), clamp((%s_bao - 0.56) / 0.50, 0.0, 1.0)), float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));", store, foam_col, store));
+		parser_material_write(parser_material_kong, string_tmp("float3 %s_fshaded = clamp((%s) * lerp(float3(0.72, 0.76, 0.81), float3(1.05, 1.05, 1.04), "
+		                                                       "clamp((%s_bao - 0.56) / 0.50, 0.0, 1.0)), float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));",
+		                                                       store, foam_col, store));
 		parser_material_write(parser_material_kong, string_tmp("float3 %s_col = lerp(%s_wcol, %s_fshaded, %s_foam);", store, store, store, store));
 
 		// Occlusion controls volume clarity: invisible ahead of foam (1.0), crystal clear water between bubbles, 0.0 on dense foam
@@ -318,20 +327,31 @@ static char *ocean_node_write(ui_node_t *node) {
 		parser_material_write(parser_material_kong, string_tmp("float %s_occ = lerp(%s_base_occ, 0.0, %s_foam);", store, store, store));
 
 		// Roughness: glassy water -> mirror-glossy hollow soap-bubble domes (0.02) & velvety-wet dense micro-froth (0.36..0.54)
-		parser_material_write(parser_material_kong, string_tmp("float %s_rough = lerp(clamp(%s, 0.005, 1.0), %s_frough, max(%s_foam, %s_dome));", store, rough_in, store, store, store));
+		parser_material_write(parser_material_kong, string_tmp("float %s_rough = lerp(clamp(%s, 0.005, 1.0), %s_frough, max(%s_foam, %s_dome));", store,
+		                                                       rough_in, store, store, store));
 		// Metallic encodes IOR = 1.0 + metallic (0.0 invisible air -> 1.333 water -> 1.48 double-film glassy soap bubble -> 0.0 opaque foam)
-		parser_material_write(parser_material_kong, string_tmp("float %s_wior = lerp(0.333, 0.48, %s_is_hollow) * max(%s_wvis, %s_is_hollow);", store, store, store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float %s_wior = lerp(0.333, 0.48, %s_is_hollow) * max(%s_wvis, %s_is_hollow);", store, store, store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_met = lerp(%s_wior, 0.0, %s_foam);", store, store, store));
 		// Keep entire surface in the continuous dielectric/subsurface medium path so foam & bubbles blend cleanly
 		parser_material_write(parser_material_kong, string_tmp("float %s_subs = 1.0;", store));
 
 		// High-res FFT residual detail normal + analytical capillary wave ripples + pillowy froth / 3D bubble normals
 		parser_material_write(parser_material_kong, string_tmp("float3 %s_wnor = float3(0.0, 0.0, 1.0);", store));
-		parser_material_write(parser_material_kong, string_tmp("if (%s_dome < 0.99) { float2 %s_nxy = (%s_s.rg * 2.0 - float2(1.0, 1.0)) * (%s * 1.35); float2 %s_cap = ocean_capillary_grad(%s_uv * (%s_dscale * 1.05), %s_t) * (0.26 * (%s)); float2 %s_dith = float2(ocean_hash21(%s_uv * 2048.0) - 0.5, ocean_hash21(%s_uv * 2048.0 + float2(71.3, 19.7)) - 0.5) * 0.0025; %s_wnor = normalize(float3(%s_nxy.x - %s_cap.x + %s_dith.x, %s_nxy.y - %s_cap.y + %s_dith.y, 1.0)); }", store, store, store, detail_str, store, store, store, store, detail_str, store, store, store, store, store, store, store, store, store, store));
+		parser_material_write(
+		    parser_material_kong,
+		    string_tmp(
+		        "if (%s_dome < 0.99) { float2 %s_nxy = (%s_s.rg * 2.0 - float2(1.0, 1.0)) * (%s * 1.35); float2 %s_cap = ocean_capillary_grad(%s_uv * "
+				"(%s_dscale * 1.05), %s_t) * (0.26 * (%s)); float2 %s_dith = float2(ocean_hash21(%s_uv * 2048.0) - 0.5, ocean_hash21(%s_uv * 2048.0 + "
+				"float2(71.3, 19.7)) - 0.5) * 0.0025; %s_wnor = normalize(float3(%s_nxy.x - %s_cap.x + %s_dith.x, %s_nxy.y - %s_cap.y + %s_dith.y, 1.0)); }",
+		        store, store, store, detail_str, store, store, store, store, detail_str, store, store, store, store, store, store, store, store, store, store));
 		parser_material_write(parser_material_kong, string_tmp("float2 %s_fn = %s_fe.nor_xy;", store, store));
-		parser_material_write(parser_material_kong, string_tmp("float %s_spz = sqrt(max(1.0 - min(%s_fn.x * %s_fn.x + %s_fn.y * %s_fn.y, 0.99), 0.0));", store, store, store, store, store));
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_snor = normalize(float3(%s_fn.x, %s_fn.y, max(%s_spz, 0.14)));", store, store, store, store));
-		parser_material_write(parser_material_kong, string_tmp("float3 %s_nor = normalize(lerp(%s_wnor, %s_snor, %s_dome)) * 0.5 + float3(0.5, 0.5, 0.5);", store, store, store, store));
+		parser_material_write(parser_material_kong, string_tmp("float %s_spz = sqrt(max(1.0 - min(%s_fn.x * %s_fn.x + %s_fn.y * %s_fn.y, 0.99), 0.0));", store,
+		                                                       store, store, store, store));
+		parser_material_write(parser_material_kong,
+		                      string_tmp("float3 %s_snor = normalize(float3(%s_fn.x, %s_fn.y, max(%s_spz, 0.14)));", store, store, store, store));
+		parser_material_write(parser_material_kong, string_tmp("float3 %s_nor = normalize(lerp(%s_wnor, %s_snor, %s_dome)) * 0.5 + float3(0.5, 0.5, 0.5);",
+		                                                       store, store, store, store));
 	}
 	return store;
 }
@@ -431,20 +451,14 @@ void ocean_node_init() {
 	                                                                    .min           = 0.0,
 	                                                                    .max           = 1.0,
 	                                                                    .precision     = 100}));
-	any_array_push(n->outputs, ui_node_socket_create((ui_node_socket_t){.name          = _tr("Foam"),
-	                                                                    .type          = "VALUE",
-	                                                                    .color         = 0xffa1a1a1,
-	                                                                    .default_value = f32_array_create_x(0.0),
-	                                                                    .min           = 0.0,
-	                                                                    .max           = 1.0,
-	                                                                    .precision     = 100}));
-	any_array_push(n->outputs, ui_node_socket_create((ui_node_socket_t){.name          = _tr("Crest"),
-	                                                                    .type          = "VALUE",
-	                                                                    .color         = 0xffa1a1a1,
-	                                                                    .default_value = f32_array_create_x(0.5),
-	                                                                    .min           = 0.0,
-	                                                                    .max           = 1.0,
-	                                                                    .precision     = 100}));
+	any_array_push(
+	    n->outputs,
+	    ui_node_socket_create((ui_node_socket_t){
+	        .name = _tr("Foam"), .type = "VALUE", .color = 0xffa1a1a1, .default_value = f32_array_create_x(0.0), .min = 0.0, .max = 1.0, .precision = 100}));
+	any_array_push(
+	    n->outputs,
+	    ui_node_socket_create((ui_node_socket_t){
+	        .name = _tr("Crest"), .type = "VALUE", .color = 0xffa1a1a1, .default_value = f32_array_create_x(0.5), .min = 0.0, .max = 1.0, .precision = 100}));
 
 	any_map_set(parser_material_node_vectors, "OCEAN", ocean_node_vector);
 	any_map_set(parser_material_node_values, "OCEAN", ocean_node_value);

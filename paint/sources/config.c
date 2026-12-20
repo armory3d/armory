@@ -294,9 +294,9 @@ config_t *config_create_default() {
 #else
 	c->auto_run_scripts = true;
 #endif
-	c->experimental  = false;
-	c->neural_res    = 512;
-	c->console_model = CONSOLE_MODEL_QWEN;
+	c->experimental        = false;
+	c->neural_res          = 512;
+	c->console_model       = CONSOLE_MODEL_QWEN;
 	c->tools               = TOOLS_PAINT;
 	c->node_value_decimals = 0;
 	c->native_file_dialog  = true;
@@ -314,10 +314,10 @@ void config_init() {
 		g_config->sha = string_copy(config_get_sha());
 	}
 
-	ui_touch_control = g_config->touch_ui;
-	ui_tooltips      = g_config->tooltips;
+	ui_touch_control        = g_config->touch_ui;
+	ui_tooltips             = g_config->tooltips;
 	ui_nodes_value_decimals = g_config->node_value_decimals;
-	ui_touch_speed   = 1.0;
+	ui_touch_speed          = 1.0;
 #if defined(IRON_ANDROID) || defined(IRON_IOS)
 	if (sys_display_ppi() > 400) {
 		ui_touch_speed = 0.5;
@@ -460,11 +460,7 @@ static bool config_is_version(char *s, char *version) {
 
 config_t *config_from_old(char *s) {
 	config_t *(*fns[])(any_map_t *) = {
-	    config_from_version_1,
-	    config_from_version_2,
-	    config_from_version_3,
-	    config_from_version_4,
-	    config_from_version_5,
+	    config_from_version_1, config_from_version_2, config_from_version_3, config_from_version_4, config_from_version_5,
 	};
 	for (i32 v = sizeof(fns) / sizeof(fns[0]) - 1; v >= 0; --v) {
 		if (config_is_version(s, i32_to_string(v + 1))) {
@@ -553,11 +549,11 @@ void config_apply() {
 		g_config->viewport_mode = VIEWPORT_MODE_LIT;
 	}
 	config_save();
-	ui_tooltips            = g_config->tooltips;
+	ui_tooltips             = g_config->tooltips;
 	ui_nodes_value_decimals = g_config->node_value_decimals;
-	g_context->ddirty      = 2;
-	gpu_texture_t *current = _draw_current;
-	bool           in_use  = gpu_in_use;
+	g_context->ddirty       = 2;
+	gpu_texture_t *current  = _draw_current;
+	bool           in_use   = gpu_in_use;
 	if (in_use)
 		draw_end();
 	render_path_base_apply_config();

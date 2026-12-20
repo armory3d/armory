@@ -153,7 +153,7 @@ static rotated_rect_t ops_stencil_view_image_rect(gpu_texture_t *img) {
 	f32 h  = g_context->view_image_scale * vh;
 	f32 w  = img->width * (h / (f32)img->height);
 	return ops_stencil_rotated_rect(base_view_x(0) + g_context->view_image_x * base_view_w(), base_appy + g_context->view_image_y * vh, w, h,
-	                                 g_context->view_image_angle);
+	                                g_context->view_image_angle);
 }
 
 gpu_texture_t *ops_stencil_view_image() {

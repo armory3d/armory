@@ -1160,17 +1160,17 @@ typedef struct ops_skin_header {
 
 typedef struct ops_skin_view {
 	ops_skin_header_t *h;
-	char               *name;
-	f32                *pos;
-	f32                *nor;
-	f32                *tex;
-	u32                *ind;
-	u16                *joints;
-	f32                *weights;
-	f32                *mats;
-	i32                *parents;        // NULL when the blob has no bone section
-	f32                *heads;
-	f32                *tails;
-	char               *bone_names;     // NULL when the blob has no NAME section
-	u32                 bone_names_len;
+	char              *name;
+	f32               *pos;
+	f32               *nor;
+	f32               *tex;
+	u32               *ind;
+	u16               *joints;
+	f32               *weights;
+	f32               *mats;
+	i32               *parents; // NULL when the blob has no bone section
+	f32               *heads;
+	f32               *tails;
+	char              *bone_names; // NULL when the blob has no NAME section
+	u32                bone_names_len;
 } ops_skin_view_t;

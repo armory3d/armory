@@ -232,9 +232,9 @@ void layers_make_export_img() {
 		gpu_delete_texture(_expa);
 		gpu_delete_texture(_expb);
 		gpu_delete_texture(_expc);
-		layers_expa = NULL;
-		layers_expb = NULL;
-		layers_expc = NULL;
+		layers_expa                      = NULL;
+		layers_expb                      = NULL;
+		layers_expc                      = NULL;
 		render_path_raytrace_last_envmap = NULL;
 		map_delete(render_path_render_targets, "expa");
 		map_delete(render_path_render_targets, "expb");
@@ -384,9 +384,9 @@ static void layers_update_fill_layers_internal(bool reparse_paint, bool dilate) 
 	}
 
 	if (has_fill_layer || has_fill_mask) {
-		i32         prev_rtdirty = g_context->rtdirty;
-		current                  = _draw_current;
-		bool in_use = gpu_in_use;
+		i32 prev_rtdirty = g_context->rtdirty;
+		current          = _draw_current;
+		bool in_use      = gpu_in_use;
 		if (in_use)
 			draw_end();
 		if (!reparse_paint) {

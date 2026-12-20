@@ -22,7 +22,7 @@ void ops_uv_cache_uv_map() {
 	}
 
 	ops_uv_uvmap_cached = true;
-	i32            mask  = slot_layer_get_object_mask(g_context->layer);
+	i32            mask = slot_layer_get_object_mask(g_context->layer);
 	mesh_object_t *merged =
 	    (mask > 0 && mask <= g_project->_->paint_objects->length) ? g_project->_->paint_objects->buffer[mask - 1] : g_context->merged_object;
 	bool         use_merged = merged != NULL && (g_context->layer_filter == 0 || ops_mesh_udim_layer(g_context->layer));
@@ -49,8 +49,7 @@ void ops_uv_cache_uv_map() {
 }
 
 void ops_uv_cache_triangle_map() {
-	if (ops_uv_trianglemap != NULL &&
-	    (ops_uv_trianglemap->width != config_get_texture_res_x() || ops_uv_trianglemap->height != config_get_texture_res_y())) {
+	if (ops_uv_trianglemap != NULL && (ops_uv_trianglemap->width != config_get_texture_res_x() || ops_uv_trianglemap->height != config_get_texture_res_y())) {
 		gpu_delete_texture(ops_uv_trianglemap);
 		ops_uv_trianglemap        = NULL;
 		ops_uv_trianglemap_cached = false;
@@ -65,10 +64,10 @@ void ops_uv_cache_triangle_map() {
 	}
 
 	ops_uv_trianglemap_cached = true;
-	mesh_data_t *merged        = g_context->merged_object != NULL ? g_context->merged_object->data : g_context->paint_object->data;
-	mesh_data_t *mesh          = merged;
-	i16_array_t *texa          = mesh->vertex_arrays->buffer[2]->values;
-	u32_array_t *inda          = mesh->index_array;
+	mesh_data_t *merged       = g_context->merged_object != NULL ? g_context->merged_object->data : g_context->paint_object->data;
+	mesh_data_t *mesh         = merged;
+	i16_array_t *texa         = mesh->vertex_arrays->buffer[2]->values;
+	u32_array_t *inda         = mesh->index_array;
 	draw_begin(ops_uv_trianglemap, true, 0xff000000);
 	f32 f     = (1 / 32767.0) * ops_uv_trianglemap->width;
 	i32 color = 0xff000001;
@@ -106,7 +105,7 @@ void ops_uv_cache_dilate_map() {
 		ops_uv_pipe_dilate                  = gpu_create_pipeline();
 		ops_uv_pipe_dilate->vertex_shader   = sys_get_shader("dilate_map.vert");
 		ops_uv_pipe_dilate->fragment_shader = sys_get_shader("dilate_map.frag");
-		gpu_vertex_structure_t *vs           = calloc(1, sizeof(gpu_vertex_structure_t));
+		gpu_vertex_structure_t *vs          = calloc(1, sizeof(gpu_vertex_structure_t));
 		gpu_vertex_structure_add(vs, "pos", GPU_VERTEX_DATA_I16_4X_NORM);
 		gpu_vertex_structure_add(vs, "nor", GPU_VERTEX_DATA_I16_2X_NORM);
 		gpu_vertex_structure_add(vs, "tex", GPU_VERTEX_DATA_I16_2X_NORM);
@@ -551,13 +550,13 @@ void ops_uv_blur_seamless(gpu_texture_t *dst, gpu_texture_t *tmp, gpu_texture_t 
 		ops_uv_pipe_blur_seam                  = gpu_create_pipeline();
 		ops_uv_pipe_blur_seam->vertex_shader   = sys_get_shader("blur_seam.vert");
 		ops_uv_pipe_blur_seam->fragment_shader = sys_get_shader("blur_seam.frag");
-		gpu_vertex_structure_t *vs              = calloc(1, sizeof(gpu_vertex_structure_t));
+		gpu_vertex_structure_t *vs             = calloc(1, sizeof(gpu_vertex_structure_t));
 		gpu_vertex_structure_add(vs, "pos", GPU_VERTEX_DATA_F32_2X);
 		ops_uv_pipe_blur_seam->input_layout           = vs;
 		ops_uv_pipe_blur_seam->color_attachment_count = 1;
 		ops_uv_pipe_blur_seam->color_attachment[0]    = dst->format;
 		gpu_pipeline_compile(ops_uv_pipe_blur_seam);
-		pipes_offset           = 0;
+		pipes_offset          = 0;
 		ops_uv_blur_seam_size = pipes_get_constant_location("float2");
 	}
 

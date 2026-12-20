@@ -91,63 +91,87 @@ static void hair_closest_pt_tri(const float p[3], const float a[3], const float 
 	float d1    = ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2];
 	float d2    = ac[0] * ap[0] + ac[1] * ap[1] + ac[2] * ap[2];
 	if (d1 <= 0.0f && d2 <= 0.0f) {
-		q[0] = a[0]; q[1] = a[1]; q[2] = a[2];
-		bary[0] = 1.0f; bary[1] = 0.0f; bary[2] = 0.0f;
+		q[0]    = a[0];
+		q[1]    = a[1];
+		q[2]    = a[2];
+		bary[0] = 1.0f;
+		bary[1] = 0.0f;
+		bary[2] = 0.0f;
 		return;
 	}
 	float bp[3] = {p[0] - b[0], p[1] - b[1], p[2] - b[2]};
 	float d3    = ab[0] * bp[0] + ab[1] * bp[1] + ab[2] * bp[2];
 	float d4    = ac[0] * bp[0] + ac[1] * bp[1] + ac[2] * bp[2];
 	if (d3 >= 0.0f && d4 <= d3) {
-		q[0] = b[0]; q[1] = b[1]; q[2] = b[2];
-		bary[0] = 0.0f; bary[1] = 1.0f; bary[2] = 0.0f;
+		q[0]    = b[0];
+		q[1]    = b[1];
+		q[2]    = b[2];
+		bary[0] = 0.0f;
+		bary[1] = 1.0f;
+		bary[2] = 0.0f;
 		return;
 	}
 	float vc = d1 * d4 - d3 * d2;
 	if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
 		float v = d1 / (d1 - d3);
-		q[0] = a[0] + v * ab[0]; q[1] = a[1] + v * ab[1]; q[2] = a[2] + v * ab[2];
-		bary[0] = 1.0f - v; bary[1] = v; bary[2] = 0.0f;
+		q[0]    = a[0] + v * ab[0];
+		q[1]    = a[1] + v * ab[1];
+		q[2]    = a[2] + v * ab[2];
+		bary[0] = 1.0f - v;
+		bary[1] = v;
+		bary[2] = 0.0f;
 		return;
 	}
 	float cp[3] = {p[0] - c[0], p[1] - c[1], p[2] - c[2]};
 	float d5    = ab[0] * cp[0] + ab[1] * cp[1] + ab[2] * cp[2];
 	float d6    = ac[0] * cp[0] + ac[1] * cp[1] + ac[2] * cp[2];
 	if (d6 >= 0.0f && d5 <= d6) {
-		q[0] = c[0]; q[1] = c[1]; q[2] = c[2];
-		bary[0] = 0.0f; bary[1] = 0.0f; bary[2] = 1.0f;
+		q[0]    = c[0];
+		q[1]    = c[1];
+		q[2]    = c[2];
+		bary[0] = 0.0f;
+		bary[1] = 0.0f;
+		bary[2] = 1.0f;
 		return;
 	}
 	float vb = d5 * d2 - d1 * d6;
 	if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
 		float w = d2 / (d2 - d6);
-		q[0] = a[0] + w * ac[0]; q[1] = a[1] + w * ac[1]; q[2] = a[2] + w * ac[2];
-		bary[0] = 1.0f - w; bary[1] = 0.0f; bary[2] = w;
+		q[0]    = a[0] + w * ac[0];
+		q[1]    = a[1] + w * ac[1];
+		q[2]    = a[2] + w * ac[2];
+		bary[0] = 1.0f - w;
+		bary[1] = 0.0f;
+		bary[2] = w;
 		return;
 	}
 	float va = d3 * d6 - d5 * d4;
 	if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
 		float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-		q[0] = b[0] + w * (c[0] - b[0]); q[1] = b[1] + w * (c[1] - b[1]); q[2] = b[2] + w * (c[2] - b[2]);
-		bary[0] = 0.0f; bary[1] = 1.0f - w; bary[2] = w;
+		q[0]    = b[0] + w * (c[0] - b[0]);
+		q[1]    = b[1] + w * (c[1] - b[1]);
+		q[2]    = b[2] + w * (c[2] - b[2]);
+		bary[0] = 0.0f;
+		bary[1] = 1.0f - w;
+		bary[2] = w;
 		return;
 	}
 	float denom = 1.0f / fmaxf(va + vb + vc, 1e-12f);
 	float v     = vb * denom;
 	float w     = vc * denom;
-	q[0] = a[0] + ab[0] * v + ac[0] * w;
-	q[1] = a[1] + ab[1] * v + ac[1] * w;
-	q[2] = a[2] + ab[2] * v + ac[2] * w;
-	bary[0] = 1.0f - v - w;
-	bary[1] = v;
-	bary[2] = w;
+	q[0]        = a[0] + ab[0] * v + ac[0] * w;
+	q[1]        = a[1] + ab[1] * v + ac[1] * w;
+	q[2]        = a[2] + ab[2] * v + ac[2] * w;
+	bary[0]     = 1.0f - v - w;
+	bary[1]     = v;
+	bary[2]     = w;
 }
 
 physics_hair_t *physics_hair_create(int strand_count, int verts_per_strand) {
 	if (strand_count <= 0 || verts_per_strand < 2) {
 		return NULL;
 	}
-	physics_hair_t *h  = calloc(1, sizeof(physics_hair_t));
+	physics_hair_t *h   = calloc(1, sizeof(physics_hair_t));
 	h->strand_count     = strand_count;
 	h->verts_per_strand = verts_per_strand;
 	h->total_verts      = strand_count * verts_per_strand;
@@ -240,7 +264,9 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 				if (fl < 1e-12f) {
 					continue;
 				}
-				fn[0] /= fl; fn[1] /= fl; fn[2] /= fl;
+				fn[0] /= fl;
+				fn[1] /= fl;
+				fn[2] /= fl;
 				unsigned int idx[3] = {i0, i1, i2};
 				for (int k = 0; k < 3; k++) {
 					const float *p0 = pts[k], *p1 = pts[(k + 1) % 3], *p2 = pts[(k + 2) % 3];
@@ -273,14 +299,20 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 			const float *a, *b, *c;
 			unsigned int i0 = 0, i1 = 0, i2 = 0;
 			if (gnor != NULL) {
-				i0 = ind[t * 3]; i1 = ind[t * 3 + 1]; i2 = ind[t * 3 + 2];
+				i0 = ind[t * 3];
+				i1 = ind[t * 3 + 1];
+				i2 = ind[t * 3 + 2];
 				if ((int)i0 >= vc || (int)i1 >= vc || (int)i2 >= vc) {
 					continue;
 				}
-				a = vpos + i0 * 3; b = vpos + i1 * 3; c = vpos + i2 * 3;
+				a = vpos + i0 * 3;
+				b = vpos + i1 * 3;
+				c = vpos + i2 * 3;
 			}
 			else {
-				a = tri_pts + t * 9; b = a + 3; c = a + 6;
+				a = tri_pts + t * 9;
+				b = a + 3;
+				c = a + 6;
 			}
 			float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
 			float e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
@@ -289,7 +321,9 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 			if (fl < 1e-12f) {
 				continue;
 			}
-			fn[0] /= fl; fn[1] /= fl; fn[2] /= fl;
+			fn[0] /= fl;
+			fn[1] /= fl;
+			fn[2] /= fl;
 
 			float tmin[3], tmax[3];
 			int   lo[3], hi[3];
@@ -303,8 +337,10 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 					skip = 1;
 					break;
 				}
-				if (lo[k] < 0) lo[k] = 0;
-				if (hi[k] >= res) hi[k] = res - 1;
+				if (lo[k] < 0)
+					lo[k] = 0;
+				if (hi[k] >= res)
+					hi[k] = res - 1;
 			}
 			if (skip) {
 				continue;
@@ -364,7 +400,7 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 			int d     = dirs[pass];
 			int start = d > 0 ? 0 : res - 1;
 			int end   = d > 0 ? res : -1;
-			int ox    = -d, oy = -d * sy, oz = -d * sz;
+			int ox = -d, oy = -d * sy, oz = -d * sz;
 			for (int z = start; z != end; z += d) {
 				float pz = gmin[2] + (z + 0.5f) * cell;
 				for (int y = start; y != end; y += d) {
@@ -413,10 +449,14 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 					if ((int)i0 >= vc || (int)i1 >= vc || (int)i2 >= vc) {
 						continue;
 					}
-					a = vpos + i0 * 3; b = vpos + i1 * 3; c = vpos + i2 * 3;
+					a = vpos + i0 * 3;
+					b = vpos + i1 * 3;
+					c = vpos + i2 * 3;
 				}
 				else {
-					a = tri_pts + t * 9; b = a + 3; c = a + 6;
+					a = tri_pts + t * 9;
+					b = a + 3;
+					c = a + 6;
 				}
 				float au = a[u_ax], av = a[v_ax], aw = a[axis];
 				float bu = b[u_ax], bv = b[v_ax], bw = b[axis];
@@ -433,8 +473,14 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 				if (iu1 < 0 || iu0 >= res || iv1 < 0 || iv0 >= res) {
 					continue;
 				}
-				if (iu0 < 0) iu0 = 0; if (iu1 >= res) iu1 = res - 1;
-				if (iv0 < 0) iv0 = 0; if (iv1 >= res) iv1 = res - 1;
+				if (iu0 < 0)
+					iu0 = 0;
+				if (iu1 >= res)
+					iu1 = res - 1;
+				if (iv0 < 0)
+					iv0 = 0;
+				if (iv1 >= res)
+					iv1 = res - 1;
 				float dw0_du = (bv - cv) * inv_area * cell;
 				float dw1_du = (cv - av) * inv_area * cell;
 				float pu0    = gmin[u_ax] + (iu0 + 0.5f) * cell + ju;
@@ -448,7 +494,8 @@ static void hair_build_sdf_grid(float *out_sdf, int res, const float gmin[3], fl
 						if (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f) {
 							float pw = w0 * aw + w1 * bw + w2 * cw;
 							int   iw = (int)floorf((pw - gmin[axis]) * invc - 0.5f) + 1;
-							if (iw < 0) iw = 0;
+							if (iw < 0)
+								iw = 0;
 							if (iw < res) {
 								tog[bv0 + iu * su + iw * sw] ^= 1;
 							}
@@ -654,11 +701,17 @@ static int hair_sample_sdf_grid(const float *sdf, int res, const float gmin[3], 
 	if (fx < 0.0f || fy < 0.0f || fz < 0.0f || fx >= m || fy >= m || fz >= m) {
 		return 0;
 	}
-	int ix = (int)fx; if (ix > res - 2) ix = res - 2;
-	int iy = (int)fy; if (iy > res - 2) iy = res - 2;
-	int iz = (int)fz; if (iz > res - 2) iz = res - 2;
-	int sy = res;
-	int sz = res * res;
+	int ix = (int)fx;
+	if (ix > res - 2)
+		ix = res - 2;
+	int iy = (int)fy;
+	if (iy > res - 2)
+		iy = res - 2;
+	int iz = (int)fz;
+	if (iz > res - 2)
+		iz = res - 2;
+	int sy   = res;
+	int sz   = res * res;
 	int i000 = (ix + sy * (iy + sy * iz)) * 4;
 	// Lipschitz-1 (+ 0.5 cell thin-shell bias) single-load skip for points far from surface
 	if (sdf[i000] * inv_cell >= max_d * inv_cell + 2.3f) {
@@ -757,11 +810,10 @@ void physics_hair_set_roots(physics_hair_t *h, const float *root_pos, const floa
 	if (h == NULL || root_pos == NULL || root_quat == NULL) {
 		return;
 	}
-	int    segs = h->verts_per_strand;
-	mat4_t inv  = h->scalp_inv_world;
-	float  inv_scale_bound = sqrtf(inv.m[0] * inv.m[0] + inv.m[1] * inv.m[1] + inv.m[2] * inv.m[2] +
-	                               inv.m[4] * inv.m[4] + inv.m[5] * inv.m[5] + inv.m[6] * inv.m[6] +
-	                               inv.m[8] * inv.m[8] + inv.m[9] * inv.m[9] + inv.m[10] * inv.m[10]);
+	int    segs            = h->verts_per_strand;
+	mat4_t inv             = h->scalp_inv_world;
+	float  inv_scale_bound = sqrtf(inv.m[0] * inv.m[0] + inv.m[1] * inv.m[1] + inv.m[2] * inv.m[2] + inv.m[4] * inv.m[4] + inv.m[5] * inv.m[5] +
+	                               inv.m[6] * inv.m[6] + inv.m[8] * inv.m[8] + inv.m[9] * inv.m[9] + inv.m[10] * inv.m[10]);
 
 	if (reset) {
 		float mn[3]   = {FLT_MAX, FLT_MAX, FLT_MAX};
@@ -770,11 +822,14 @@ void physics_hair_set_roots(physics_hair_t *h, const float *root_pos, const floa
 		for (int s = 0; s < h->strand_count; s++) {
 			const float *rp = &root_pos[s * 3];
 			for (int a = 0; a < 3; a++) {
-				if (rp[a] < mn[a]) mn[a] = rp[a];
-				if (rp[a] > mx[a]) mx[a] = rp[a];
+				if (rp[a] < mn[a])
+					mn[a] = rp[a];
+				if (rp[a] > mx[a])
+					mx[a] = rp[a];
 			}
 			float sl = h->roots[s * 16 + 3] * (float)(segs - 1);
-			if (sl > max_len) max_len = sl;
+			if (sl > max_len)
+				max_len = sl;
 		}
 		h->max_len = max_len;
 		if (physics_has_static_surface(h->ignore_body)) {
@@ -822,12 +877,18 @@ void physics_hair_set_roots(physics_hair_t *h, const float *root_pos, const floa
 						if (dl > 1e-6f) {
 							float err = (dl - sl) / dl;
 							if (j == 1) {
-								pb[0] -= dx * err; pb[1] -= dy * err; pb[2] -= dz * err;
+								pb[0] -= dx * err;
+								pb[1] -= dy * err;
+								pb[2] -= dz * err;
 							}
 							else {
 								float c = err * 0.5f;
-								pa[0] += dx * c; pa[1] += dy * c; pa[2] += dz * c;
-								pb[0] -= dx * c; pb[1] -= dy * c; pb[2] -= dz * c;
+								pa[0] += dx * c;
+								pa[1] += dy * c;
+								pa[2] += dz * c;
+								pb[0] -= dx * c;
+								pb[1] -= dy * c;
+								pb[2] -= dz * c;
 							}
 						}
 					}
@@ -839,8 +900,12 @@ void physics_hair_set_roots(physics_hair_t *h, const float *root_pos, const floa
 							float  pm[3]  = {(pa[0] + pb[0]) * 0.5f, (pa[1] + pb[1]) * 0.5f, (pa[2] + pb[2]) * 0.5f};
 							float  org[3] = {pm[0], pm[1], pm[2]};
 							hair_push_init_pt(h, &inv, inv_scale_bound, pm, h->thickness);
-							pa[0] += pm[0] - org[0]; pa[1] += pm[1] - org[1]; pa[2] += pm[2] - org[2];
-							pb[0] += pm[0] - org[0]; pb[1] += pm[1] - org[1]; pb[2] += pm[2] - org[2];
+							pa[0] += pm[0] - org[0];
+							pa[1] += pm[1] - org[1];
+							pa[2] += pm[2] - org[2];
+							pb[0] += pm[0] - org[0];
+							pb[1] += pm[1] - org[1];
+							pb[2] += pm[2] - org[2];
 						}
 					}
 				}
@@ -919,19 +984,19 @@ static bool hair_gpu_create(physics_hair_t *h) {
 	uint64_t    ocn   = (uint64_t)HAIR_OCEAN_MAX * HAIR_OCEAN_MAX;
 
 	uint64_t sizes[13] = {
-	    tv * 3,                                  // S_POS
-	    tv * 3,                                  // S_PREV
-	    tv * 3,                                  // S_VEL
-	    tv * 3,                                  // S_REST
-	    ns * 16,                                 // S_ROOT
-	    (uint64_t)PHYSICS_HAIR_MAX_BODIES * 20,  // S_BODIES
-	    (uint64_t)PHYSICS_HAIR_MAX_BODIES * 6,   // S_BACC
-	    (uint64_t)PHYSICS_HAIR_MAX_FIELDS * 8,   // S_FIELDS
-	    sdfn * 4,                                // S_SCALP_SDF
-	    wsdfn * 4,                               // S_WORLD_SDF
-	    ocn * 4,                                 // S_OCEAN
-	    tv * 4,                                  // S_EXT
-	    hgn * 4,                                 // S_HGRID
+	    tv * 3,                                 // S_POS
+	    tv * 3,                                 // S_PREV
+	    tv * 3,                                 // S_VEL
+	    tv * 3,                                 // S_REST
+	    ns * 16,                                // S_ROOT
+	    (uint64_t)PHYSICS_HAIR_MAX_BODIES * 20, // S_BODIES
+	    (uint64_t)PHYSICS_HAIR_MAX_BODIES * 6,  // S_BACC
+	    (uint64_t)PHYSICS_HAIR_MAX_FIELDS * 8,  // S_FIELDS
+	    sdfn * 4,                               // S_SCALP_SDF
+	    wsdfn * 4,                              // S_WORLD_SDF
+	    ocn * 4,                                // S_OCEAN
+	    tv * 4,                                 // S_EXT
+	    hgn * 4,                                // S_HGRID
 	};
 
 	uint64_t at = HAIR_GPU_SLOTS;
@@ -981,8 +1046,10 @@ static void hair_collect_tri_cb(const float a[3], const float b[3], const float 
 	for (int k = 0; k < 3; k++) {
 		float lo = fminf(a[k], fminf(b[k], c[k]));
 		float hi = fmaxf(a[k], fmaxf(b[k], c[k]));
-		if (lo < tl->mn[k]) tl->mn[k] = lo;
-		if (hi > tl->mx[k]) tl->mx[k] = hi;
+		if (lo < tl->mn[k])
+			tl->mn[k] = lo;
+		if (hi > tl->mx[k])
+			tl->mx[k] = hi;
 	}
 }
 
@@ -1053,24 +1120,30 @@ static void hair_compute_bounds(const physics_hair_t *h, float mn[3], float mx[3
 	mx[0] = mx[1] = mx[2] = -FLT_MAX;
 	for (int i = 0; i < h->total_verts; i++) {
 		const float *p = &h->pos[i * 3];
-		if (p[0] < mn[0]) mn[0] = p[0];
-		if (p[1] < mn[1]) mn[1] = p[1];
-		if (p[2] < mn[2]) mn[2] = p[2];
-		if (p[0] > mx[0]) mx[0] = p[0];
-		if (p[1] > mx[1]) mx[1] = p[1];
-		if (p[2] > mx[2]) mx[2] = p[2];
+		if (p[0] < mn[0])
+			mn[0] = p[0];
+		if (p[1] < mn[1])
+			mn[1] = p[1];
+		if (p[2] < mn[2])
+			mn[2] = p[2];
+		if (p[0] > mx[0])
+			mx[0] = p[0];
+		if (p[1] > mx[1])
+			mx[1] = p[1];
+		if (p[2] > mx[2])
+			mx[2] = p[2];
 	}
 }
 
 static void hair_fill_hgrid0(const float mn[3], const float mx[3], float max_len, float hgrid0[4]) {
-	float hspan   = fmaxf(mx[0] - mn[0], fmaxf(mx[1] - mn[1], mx[2] - mn[2])) + max_len * 0.75f + 0.2f;
-	float hcell   = fmaxf(hspan / (float)(HAIR_HGRID_RES - 2), 0.02f);
-	float qcell   = powf(2.0f, ceilf(log2f(hcell) * 2.0f) * 0.5f);
-	float half    = qcell * (float)HAIR_HGRID_RES * 0.5f;
-	hgrid0[0]     = floorf(((mn[0] + mx[0]) * 0.5f - half) / qcell) * qcell;
-	hgrid0[1]     = floorf(((mn[1] + mx[1]) * 0.5f - half) / qcell) * qcell;
-	hgrid0[2]     = floorf(((mn[2] + mx[2]) * 0.5f - half) / qcell) * qcell;
-	hgrid0[3]     = 1.0f / qcell;
+	float hspan = fmaxf(mx[0] - mn[0], fmaxf(mx[1] - mn[1], mx[2] - mn[2])) + max_len * 0.75f + 0.2f;
+	float hcell = fmaxf(hspan / (float)(HAIR_HGRID_RES - 2), 0.02f);
+	float qcell = powf(2.0f, ceilf(log2f(hcell) * 2.0f) * 0.5f);
+	float half  = qcell * (float)HAIR_HGRID_RES * 0.5f;
+	hgrid0[0]   = floorf(((mn[0] + mx[0]) * 0.5f - half) / qcell) * qcell;
+	hgrid0[1]   = floorf(((mn[1] + mx[1]) * 0.5f - half) / qcell) * qcell;
+	hgrid0[2]   = floorf(((mn[2] + mx[2]) * 0.5f - half) / qcell) * qcell;
+	hgrid0[3]   = 1.0f / qcell;
 }
 
 static bool hair_prepare_frame(physics_hair_t *h, float dt, physics_sim_t *grid, int writeback, hair_gpu_const_t *k, int *out_rigid_count, int *out_has_dyn) {
@@ -1089,7 +1162,7 @@ static bool hair_prepare_frame(physics_hair_t *h, float dt, physics_sim_t *grid,
 
 	int   cv          = physics_collider_version();
 	bool  need_bounds = h->volume > 0.001f || h->collider_version != cv;
-	float mn[3]       = {0}, mx[3] = {0};
+	float mn[3] = {0}, mx[3] = {0};
 	if (need_bounds) {
 		hair_compute_bounds(h, mn, mx);
 	}
@@ -1126,10 +1199,14 @@ static bool hair_prepare_frame(physics_hair_t *h, float dt, physics_sim_t *grid,
 		const float *e = &h->extra_spheres[i * 7];
 		float       *r = &g->body_rows[body_count * 20];
 		memset(r, 0, sizeof(float) * 20);
-		r[0] = e[0]; r[1] = e[1]; r[2] = e[2];
-		r[4] = r[5] = r[6] = e[3];
-		r[11] = 1.0f;
-		r[12] = e[4]; r[13] = e[5]; r[14] = e[6];
+		r[0] = e[0];
+		r[1] = e[1];
+		r[2] = e[2];
+		r[4] = r[5] = r[6]    = e[3];
+		r[11]                 = 1.0f;
+		r[12]                 = e[4];
+		r[13]                 = e[5];
+		r[14]                 = e[6];
 		r[15]                 = -1.0f;
 		g->bodies[body_count] = NULL;
 		body_count++;
@@ -1170,13 +1247,14 @@ static bool hair_prepare_frame(physics_hair_t *h, float dt, physics_sim_t *grid,
 			vec4_t u   = {0};
 			float  wet = 0.0f;
 			if (physics_sim_sample(grid, p, &u, &wet)) {
-				float speed2   = u.x * u.x + u.y * u.y + u.z * u.z;
-				float coupling = wet > 0.001f ? wet : (speed2 > 1e-4f ? 0.35f : 0.0f);
+				float speed2           = u.x * u.x + u.y * u.y + u.z * u.z;
+				float coupling         = wet > 0.001f ? wet : (speed2 > 1e-4f ? 0.35f : 0.0f);
 				g->ext_rows[i * 4 + 0] = u.x;
 				g->ext_rows[i * 4 + 1] = u.y;
 				g->ext_rows[i * 4 + 2] = u.z;
 				g->ext_rows[i * 4 + 3] = coupling;
-				if (coupling > 0.0f) any_ext = true;
+				if (coupling > 0.0f)
+					any_ext = true;
 			}
 			else {
 				memset(&g->ext_rows[i * 4], 0, sizeof(float) * 4);
@@ -1214,8 +1292,10 @@ static bool hair_prepare_frame(physics_hair_t *h, float dt, physics_sim_t *grid,
 	    .sinv1   = {inv.m[1], inv.m[5], inv.m[9], inv.m[13]},
 	    .sinv2   = {inv.m[2], inv.m[6], inv.m[10], inv.m[14]},
 	};
-	if (out_rigid_count != NULL) *out_rigid_count = rigid_count;
-	if (out_has_dyn != NULL) *out_has_dyn = has_dyn;
+	if (out_rigid_count != NULL)
+		*out_rigid_count = rigid_count;
+	if (out_has_dyn != NULL)
+		*out_has_dyn = has_dyn;
 	return true;
 }
 
@@ -1227,9 +1307,18 @@ static void hair_dispatch_substeps(physics_hair_t *h, hair_gpu_const_t *k, float
 		if (h->has_scalp_prev) {
 			float  alpha = (float)(sub + 1) / (float)HAIR_SUBSTEPS;
 			mat4_t sub_i = mat4_inv(mat4_tween(h->scalp_prev_world, h->scalp_world, alpha));
-			k->sinv0[0] = sub_i.m[0]; k->sinv0[1] = sub_i.m[4]; k->sinv0[2] = sub_i.m[8];  k->sinv0[3] = sub_i.m[12];
-			k->sinv1[0] = sub_i.m[1]; k->sinv1[1] = sub_i.m[5]; k->sinv1[2] = sub_i.m[9];  k->sinv1[3] = sub_i.m[13];
-			k->sinv2[0] = sub_i.m[2]; k->sinv2[1] = sub_i.m[6]; k->sinv2[2] = sub_i.m[10]; k->sinv2[3] = sub_i.m[14];
+			k->sinv0[0]  = sub_i.m[0];
+			k->sinv0[1]  = sub_i.m[4];
+			k->sinv0[2]  = sub_i.m[8];
+			k->sinv0[3]  = sub_i.m[12];
+			k->sinv1[0]  = sub_i.m[1];
+			k->sinv1[1]  = sub_i.m[5];
+			k->sinv1[2]  = sub_i.m[9];
+			k->sinv1[3]  = sub_i.m[13];
+			k->sinv2[0]  = sub_i.m[2];
+			k->sinv2[1]  = sub_i.m[6];
+			k->sinv2[2]  = sub_i.m[10];
+			k->sinv2[3]  = sub_i.m[14];
 		}
 		if (k->flags[3] & 4u) {
 			hair_gpu_run(h, k, HAIR_K_HGRID_CLEAR, hgrid_cells, sub);
@@ -1282,8 +1371,10 @@ void physics_hair_settle(physics_hair_t *h, float dt, int max_frames) {
 		return;
 	}
 	float step_dt = dt > 1e-4f ? dt : (1.0f / 24.0f);
-	if (step_dt > 1.0f / 24.0f) step_dt = 1.0f / 24.0f;
-	else if (step_dt < 1.0f / 60.0f) step_dt = 1.0f / 60.0f;
+	if (step_dt > 1.0f / 24.0f)
+		step_dt = 1.0f / 24.0f;
+	else if (step_dt < 1.0f / 60.0f)
+		step_dt = 1.0f / 60.0f;
 
 	float orig_damping  = h->damping;
 	float orig_friction = h->friction;
@@ -1301,7 +1392,7 @@ void physics_hair_settle(physics_hair_t *h, float dt, int max_frames) {
 		h->has_scalp_prev = orig_has_prev;
 		return;
 	}
-	k.params3[0] = 0.0f;
+	k.params3[0]           = 0.0f;
 	hair_gpu_t *g          = h->gpu;
 	int         segs       = h->verts_per_strand;
 	int         free_verts = h->strand_count * (segs - 1);
@@ -1325,7 +1416,8 @@ void physics_hair_settle(physics_hair_t *h, float dt, int max_frames) {
 					int   vi = (s * segs + j) * 3;
 					float vl = sqrtf(h->vel[vi] * h->vel[vi] + h->vel[vi + 1] * h->vel[vi + 1] + h->vel[vi + 2] * h->vel[vi + 2]);
 					sum_v += vl;
-					if (vl > max_v) max_v = vl;
+					if (vl > max_v)
+						max_v = vl;
 				}
 			}
 			if (sum_v / (float)free_verts < 0.003f && max_v < 0.10f) {

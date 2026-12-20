@@ -202,12 +202,11 @@ size_t ops_encode_timeline_meshes_size(timeline_mesh_keyframe_data_t_array_t *da
 }
 
 buffer_t *ops_encode_project(project_t *raw) {
-	size_t    size    = (size_t)32 * 1024 * 1024 + ops_encode_layer_data_size(raw->layer_datas) + ops_encode_mesh_data_size(raw->mesh_datas) +
-	                    ops_encode_packed_assets_size(raw->packed_assets) + ops_encode_buffers_size(raw->brush_icons) +
-	                    ops_encode_buffers_size(raw->material_icons) + ops_encode_buffers_size(raw->mesh_icons) + ops_encode_buffers_size(raw->mesh_skins) +
-	                    ops_encode_f32_arrays_size(raw->mesh_transforms) + ops_encode_f32_arrays_size(raw->mesh_paths) +
-	                    ops_encode_timeline_layers_size(raw->timeline_layers) + ops_encode_timeline_meshes_size(raw->timeline_meshes) +
-	                    (raw->rigs != NULL ? ((buffer_t *)raw->rigs)->length : 0);
+	size_t size = (size_t)32 * 1024 * 1024 + ops_encode_layer_data_size(raw->layer_datas) + ops_encode_mesh_data_size(raw->mesh_datas) +
+	              ops_encode_packed_assets_size(raw->packed_assets) + ops_encode_buffers_size(raw->brush_icons) + ops_encode_buffers_size(raw->material_icons) +
+	              ops_encode_buffers_size(raw->mesh_icons) + ops_encode_buffers_size(raw->mesh_skins) + ops_encode_f32_arrays_size(raw->mesh_transforms) +
+	              ops_encode_f32_arrays_size(raw->mesh_paths) + ops_encode_timeline_layers_size(raw->timeline_layers) +
+	              ops_encode_timeline_meshes_size(raw->timeline_meshes) + (raw->rigs != NULL ? ((buffer_t *)raw->rigs)->length : 0);
 	buffer_t *encoded = malloc(sizeof(buffer_t));
 	encoded->buffer   = malloc(size);
 	encoded->length   = size;

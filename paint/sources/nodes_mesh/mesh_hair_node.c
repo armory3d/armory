@@ -12,8 +12,8 @@
 
 typedef struct mesh_hair {
 	physics_hair_t *sim;
-	i32             guide_count;      // Simulated guide strands (<= HAIR_MAX_GUIDES)
-	i32             strand_count;     // Total rendered strands (guides + interpolated children)
+	i32             guide_count;  // Simulated guide strands (<= HAIR_MAX_GUIDES)
+	i32             strand_count; // Total rendered strands (guides + interpolated children)
 	i32             verts_per_strand;
 	i32             input_vc;
 	i32             input_ic;
@@ -45,7 +45,7 @@ static inline f32 hair_rand01(u32 *state) {
 }
 
 static inline void hair_mat4_pt(const mat4_t *m, const f32 p[3], f32 out[3]) {
-	f32 x  = p[0], y = p[1], z = p[2];
+	f32 x = p[0], y = p[1], z = p[2];
 	out[0] = m->m[0] * x + m->m[4] * y + m->m[8] * z + m->m[12];
 	out[1] = m->m[1] * x + m->m[5] * y + m->m[9] * z + m->m[13];
 	out[2] = m->m[2] * x + m->m[6] * y + m->m[10] * z + m->m[14];
@@ -56,10 +56,14 @@ static inline void hair_frame_init(const f32 d[3], const f32 *ref_dir, f32 u[3],
 	f32 t[3] = {d[0], d[1], d[2]};
 	f32 tl   = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
 	if (tl > 1e-6f) {
-		t[0] /= tl; t[1] /= tl; t[2] /= tl;
+		t[0] /= tl;
+		t[1] /= tl;
+		t[2] /= tl;
 	}
 	else {
-		t[0] = 0.0f; t[1] = 0.0f; t[2] = 1.0f;
+		t[0] = 0.0f;
+		t[1] = 0.0f;
+		t[2] = 1.0f;
 	}
 	f32 ul = 0.0f;
 	if (ref_dir != NULL) {
@@ -71,14 +75,20 @@ static inline void hair_frame_init(const f32 d[3], const f32 *ref_dir, f32 u[3],
 	}
 	if (ul < 1e-5f) {
 		if (fabsf(t[0]) < 0.9f) {
-			u[0] = 0.0f; u[1] = t[2]; u[2] = -t[1];
+			u[0] = 0.0f;
+			u[1] = t[2];
+			u[2] = -t[1];
 		}
 		else {
-			u[0] = -t[2]; u[1] = 0.0f; u[2] = t[0];
+			u[0] = -t[2];
+			u[1] = 0.0f;
+			u[2] = t[0];
 		}
 		ul = fmaxf(sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]), 1e-6f);
 	}
-	u[0] /= ul; u[1] /= ul; u[2] /= ul;
+	u[0] /= ul;
+	u[1] /= ul;
+	u[2] /= ul;
 	v[0] = t[1] * u[2] - t[2] * u[1];
 	v[1] = t[2] * u[0] - t[0] * u[2];
 	v[2] = t[0] * u[1] - t[1] * u[0];
@@ -97,7 +107,9 @@ static inline void hair_frame_step(const f32 d[3], f32 u[3], f32 v[3]) {
 	u[2] -= tz * dt;
 	f32 ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
 	if (ul > 1e-5f) {
-		u[0] /= ul; u[1] /= ul; u[2] /= ul;
+		u[0] /= ul;
+		u[1] /= ul;
+		u[2] /= ul;
 	}
 	v[0] = ty * u[2] - tz * u[1];
 	v[1] = tz * u[0] - tx * u[2];
@@ -118,29 +130,47 @@ static void hair_basis_to_quat(const f32 x[3], const f32 y[3], const f32 z[3], f
 	f32 m00 = x[0], m01 = y[0], m02 = z[0];
 	f32 m10 = x[1], m11 = y[1], m12 = z[1];
 	f32 m20 = x[2], m21 = y[2], m22 = z[2];
-	f32 tr  = m00 + m11 + m22;
+	f32 tr = m00 + m11 + m22;
 	if (tr > 0.0f) {
 		f32 s = sqrtf(tr + 1.0f) * 2.0f;
-		q[3] = 0.25f * s; q[0] = (m21 - m12) / s; q[1] = (m02 - m20) / s; q[2] = (m10 - m01) / s;
+		q[3]  = 0.25f * s;
+		q[0]  = (m21 - m12) / s;
+		q[1]  = (m02 - m20) / s;
+		q[2]  = (m10 - m01) / s;
 	}
 	else if (m00 > m11 && m00 > m22) {
 		f32 s = sqrtf(fmaxf(1.0f + m00 - m11 - m22, 1e-12f)) * 2.0f;
-		q[3] = (m21 - m12) / s; q[0] = 0.25f * s; q[1] = (m01 + m10) / s; q[2] = (m02 + m20) / s;
+		q[3]  = (m21 - m12) / s;
+		q[0]  = 0.25f * s;
+		q[1]  = (m01 + m10) / s;
+		q[2]  = (m02 + m20) / s;
 	}
 	else if (m11 > m22) {
 		f32 s = sqrtf(fmaxf(1.0f + m11 - m00 - m22, 1e-12f)) * 2.0f;
-		q[3] = (m02 - m20) / s; q[0] = (m01 + m10) / s; q[1] = 0.25f * s; q[2] = (m12 + m21) / s;
+		q[3]  = (m02 - m20) / s;
+		q[0]  = (m01 + m10) / s;
+		q[1]  = 0.25f * s;
+		q[2]  = (m12 + m21) / s;
 	}
 	else {
 		f32 s = sqrtf(fmaxf(1.0f + m22 - m00 - m11, 1e-12f)) * 2.0f;
-		q[3] = (m10 - m01) / s; q[0] = (m02 + m20) / s; q[1] = (m12 + m21) / s; q[2] = 0.25f * s;
+		q[3]  = (m10 - m01) / s;
+		q[0]  = (m02 + m20) / s;
+		q[1]  = (m12 + m21) / s;
+		q[2]  = 0.25f * s;
 	}
 	f32 l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
 	if (l > 1e-6f) {
-		q[0] /= l; q[1] /= l; q[2] /= l; q[3] /= l;
+		q[0] /= l;
+		q[1] /= l;
+		q[2] /= l;
+		q[3] /= l;
 	}
 	else {
-		q[0] = 0.0f; q[1] = 0.0f; q[2] = 0.0f; q[3] = 1.0f;
+		q[0] = 0.0f;
+		q[1] = 0.0f;
+		q[2] = 0.0f;
+		q[3] = 1.0f;
 	}
 }
 
@@ -155,7 +185,7 @@ static void hair_compute_world_roots(mesh_hair_t *hr, mesh_object_t *o, mesh_geo
 		if (use_geo) {
 			i32  t  = hr->tri[s];
 			u32  i0 = local_g->ind[t * 3], i1 = local_g->ind[t * 3 + 1], i2 = local_g->ind[t * 3 + 2];
-			f32 *b  = &hr->bary[s * 3];
+			f32 *b = &hr->bary[s * 3];
 			for (i32 k = 0; k < 3; k++) {
 				lp[k] = b[0] * local_g->pos[i0 * 3 + k] + b[1] * local_g->pos[i1 * 3 + k] + b[2] * local_g->pos[i2 * 3 + k];
 				ln[k] = b[0] * local_g->nor[i0 * 3 + k] + b[1] * local_g->nor[i1 * 3 + k] + b[2] * local_g->nor[i2 * 3 + k];
@@ -175,10 +205,14 @@ static void hair_compute_world_roots(mesh_hair_t *hr, mesh_object_t *o, mesh_geo
 		f32 z[3] = {nw.x, nw.y, nw.z};
 		f32 nl   = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
 		if (nl > 1e-6f) {
-			z[0] /= nl; z[1] /= nl; z[2] /= nl;
+			z[0] /= nl;
+			z[1] /= nl;
+			z[2] /= nl;
 		}
 		else {
-			z[0] = 0.0f; z[1] = 0.0f; z[2] = 1.0f;
+			z[0] = 0.0f;
+			z[1] = 0.0f;
+			z[2] = 1.0f;
 		}
 		f32 t_ref[3] = {tw.x, tw.y, tw.z};
 		f32 x[3], y[3];
@@ -209,16 +243,22 @@ static void hair_bind_children(mesh_hair_t *hr, f32 length, f32 curl, u32 *rng) 
 	for (i32 g = 0; g < gc; g++) {
 		const f32 *p = &hr->local_pos[g * 3];
 		for (i32 a = 0; a < 3; a++) {
-			if (p[a] < mn[a]) mn[a] = p[a];
-			if (p[a] > mx[a]) mx[a] = p[a];
+			if (p[a] < mn[a])
+				mn[a] = p[a];
+			if (p[a] > mx[a])
+				mx[a] = p[a];
 		}
 		const f32 *n = &hr->local_nor[g * 3];
 		f32        l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
 		if (l > 1e-6f) {
-			gnor[g * 3 + 0] = n[0] / l; gnor[g * 3 + 1] = n[1] / l; gnor[g * 3 + 2] = n[2] / l;
+			gnor[g * 3 + 0] = n[0] / l;
+			gnor[g * 3 + 1] = n[1] / l;
+			gnor[g * 3 + 2] = n[2] / l;
 		}
 		else {
-			gnor[g * 3 + 0] = 0.0f; gnor[g * 3 + 1] = 0.0f; gnor[g * 3 + 2] = 1.0f;
+			gnor[g * 3 + 0] = 0.0f;
+			gnor[g * 3 + 1] = 0.0f;
+			gnor[g * 3 + 2] = 1.0f;
 		}
 	}
 
@@ -232,7 +272,8 @@ static void hair_bind_children(mesh_hair_t *hr, f32 length, f32 curl, u32 *rng) 
 
 	i32 *head = malloc(sizeof(i32) * (size_t)cells);
 	i32 *next = malloc(sizeof(i32) * (size_t)gc);
-	for (i32 i = 0; i < cells; i++) head[i] = -1;
+	for (i32 i = 0; i < cells; i++)
+		head[i] = -1;
 	for (i32 g = 0; g < gc; g++) {
 		const f32 *p  = &hr->local_pos[g * 3];
 		i32        gx = (i32)floorf((p[0] - mn[0]) * invc);
@@ -253,7 +294,9 @@ static void hair_bind_children(mesh_hair_t *hr, f32 length, f32 curl, u32 *rng) 
 		f32        rl    = sqrtf(rn[0] * rn[0] + rn[1] * rn[1] + rn[2] * rn[2]);
 		f32        cn[3] = {0.0f, 0.0f, 1.0f};
 		if (rl > 1e-6f) {
-			cn[0] = rn[0] / rl; cn[1] = rn[1] / rl; cn[2] = rn[2] / rl;
+			cn[0] = rn[0] / rl;
+			cn[1] = rn[1] / rl;
+			cn[2] = rn[2] / rl;
 		}
 		i32 cx = (i32)floorf((cp[0] - mn[0]) * invc);
 		i32 cy = (i32)floorf((cp[1] - mn[1]) * invc);
@@ -354,8 +397,8 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 	i32 seed     = (i32)math_floor(nodes_mesh_value(node, 10));
 	f32 adhesion = node->inputs->length > 11 ? fminf(fmaxf(nodes_mesh_value(node, 11), 0.0f), 1.0f) : 0.5f;
 
-	count    = count < 1 ? 1 : (count > HAIR_MAX_STRANDS ? HAIR_MAX_STRANDS : count);
-	segments = segments < 2 ? 2 : (segments > HAIR_MAX_SEGMENTS ? HAIR_MAX_SEGMENTS : segments);
+	count                  = count < 1 ? 1 : (count > HAIR_MAX_STRANDS ? HAIR_MAX_STRANDS : count);
+	segments               = segments < 2 ? 2 : (segments > HAIR_MAX_SEGMENTS ? HAIR_MAX_SEGMENTS : segments);
 	mesh_geo_image_t *mask = hair_density_image(node, 9);
 	if (mask == NULL) {
 		count = (i32)math_floor((f32)count * density + 0.5f);
@@ -393,7 +436,8 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 	f32 *local_tan = malloc(sizeof(f32) * (size_t)max_g * 3);
 
 	u32 rng = (u32)(seed * 747796405u + node->id * 2891336453u + 0x9e3779b9u);
-	if (rng == 0) rng = 1;
+	if (rng == 0)
+		rng = 1;
 	f32 total_area   = cdf[nt - 1];
 	i32 max_attempts = count * (mask != NULL ? 32 : 2);
 	i32 placed       = 0;
@@ -403,8 +447,10 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 		i32 lo = 0, hi = nt - 1;
 		while (lo < hi) {
 			i32 mid = (lo + hi) >> 1;
-			if (cdf[mid] < r) lo = mid + 1;
-			else hi = mid;
+			if (cdf[mid] < r)
+				lo = mid + 1;
+			else
+				hi = mid;
 		}
 		i32 t  = lo;
 		u32 i0 = local_g->ind[t * 3], i1 = local_g->ind[t * 3 + 1], i2 = local_g->ind[t * 3 + 2];
@@ -440,7 +486,12 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 	i32             vps         = segments + 1;
 	physics_hair_t *sim         = placed > 0 ? physics_hair_create(guide_count, vps) : NULL;
 	if (sim == NULL) {
-		free(tri); free(bary); free(uv); free(local_pos); free(local_nor); free(local_tan);
+		free(tri);
+		free(bary);
+		free(uv);
+		free(local_pos);
+		free(local_nor);
+		free(local_tan);
 		return NULL;
 	}
 
@@ -508,8 +559,8 @@ mesh_hair_t *mesh_hair_create(mesh_object_t *o, mesh_geo_t *local_g, ui_node_t *
 			    seg_len * (f32)j,
 			};
 			f32 dx = cur[0] - prev_loc[0], dy = cur[1] - prev_loc[1], dz = cur[2] - prev_loc[2];
-			f32 dl = fmaxf(sqrtf(dx * dx + dy * dy + dz * dz), 1e-6f);
-			i32 vi = s * vps + j;
+			f32 dl                    = fmaxf(sqrtf(dx * dx + dy * dy + dz * dz), 1e-6f);
+			i32 vi                    = s * vps + j;
 			sim->rest_seg[vi * 3 + 0] = dx / dl * seg_len;
 			sim->rest_seg[vi * 3 + 1] = dy / dl * seg_len;
 			sim->rest_seg[vi * 3 + 2] = dz / dl * seg_len;
@@ -669,7 +720,7 @@ static void hair_build_child_strand(const hair_mesh_job_t *job, i32 s, f32 *lpts
 	if (job->use_in_roots) {
 		i32        t  = hr->tri[s];
 		u32        i0 = job->in->ind[t * 3], i1 = job->in->ind[t * 3 + 1], i2 = job->in->ind[t * 3 + 2];
-		const f32 *b  = &hr->bary[s * 3];
+		const f32 *b = &hr->bary[s * 3];
 		for (i32 k = 0; k < 3; k++) {
 			lpts[k] = b[0] * job->in->pos[i0 * 3 + k] + b[1] * job->in->pos[i1 * 3 + k] + b[2] * job->in->pos[i2 * 3 + k];
 		}
@@ -680,7 +731,8 @@ static void hair_build_child_strand(const hair_mesh_job_t *job, i32 s, f32 *lpts
 
 	const i32 *bg = &hr->child_guide[ci * HAIR_CHILD_GUIDES];
 	f32        bw[HAIR_CHILD_GUIDES];
-	for (i32 k = 0; k < HAIR_CHILD_GUIDES; k++) bw[k] = hr->child_weight[ci * HAIR_CHILD_GUIDES + k];
+	for (i32 k = 0; k < HAIR_CHILD_GUIDES; k++)
+		bw[k] = hr->child_weight[ci * HAIR_CHILD_GUIDES + k];
 
 	// Suppress secondary guides that diverged across an obstacle (e.g. split around an ear or part)
 	const f32 *p0    = &job->guide_lpts[bg[0] * vps * 3];
@@ -705,7 +757,8 @@ static void hair_build_child_strand(const hair_mesh_job_t *job, i32 s, f32 *lpts
 		wsum += bw[k];
 	}
 	f32 inv_w = wsum > 1e-12f ? 1.0f / wsum : 1.0f;
-	for (i32 k = 0; k < HAIR_CHILD_GUIDES; k++) bw[k] *= inv_w;
+	for (i32 k = 0; k < HAIR_CHILD_GUIDES; k++)
+		bw[k] *= inv_w;
 
 	f32 len_scale  = hr->child_param[ci * 3 + 0];
 	f32 phase      = hr->child_param[ci * 3 + 1];
@@ -724,7 +777,8 @@ static void hair_build_child_strand(const hair_mesh_job_t *job, i32 s, f32 *lpts
 
 		f32 sx = 0.0f, sy = 0.0f, sz = 0.0f, blen = 0.0f;
 		for (i32 k = 0; k < HAIR_CHILD_GUIDES; k++) {
-			if (bg[k] < 0 || bw[k] <= 0.0f) continue;
+			if (bg[k] < 0 || bw[k] <= 0.0f)
+				continue;
 			const f32 *pk = &job->guide_lpts[bg[k] * vps * 3];
 			f32        dx = pk[j * 3 + 0] - pk[(j - 1) * 3 + 0];
 			f32        dy = pk[j * 3 + 1] - pk[(j - 1) * 3 + 1];
@@ -739,21 +793,25 @@ static void hair_build_child_strand(const hair_mesh_job_t *job, i32 s, f32 *lpts
 		f32 sl      = sqrtf(sx * sx + sy * sy + sz * sz);
 		if (sl > 1e-6f) {
 			f32 sc = target / sl;
-			sx *= sc; sy *= sc; sz *= sc;
+			sx *= sc;
+			sy *= sc;
+			sz *= sc;
 		}
-		f32 t          = (f32)j * inv_segs;
-		f32 env        = t * sqrtf(t) * spread_amp;
-		f32 ax         = fabsf(sx) < 0.8f * target ? 1.0f : 0.0f;
-		f32 ay         = 1.0f - ax;
-		f32 ux         = -sz * ay, uy = sz * ax, uz = sx * ay - sy * ax;
+		f32 t   = (f32)j * inv_segs;
+		f32 env = t * sqrtf(t) * spread_amp;
+		f32 ax  = fabsf(sx) < 0.8f * target ? 1.0f : 0.0f;
+		f32 ay  = 1.0f - ax;
+		f32 ux = -sz * ay, uy = sz * ax, uz = sx * ay - sy * ax;
 		f32 ul         = sqrtf(ux * ux + uy * uy + uz * uz);
 		f32 cur_off[3] = {0.0f, 0.0f, 0.0f};
 		if (ul > 1e-6f && target > 1e-6f) {
-			ux /= ul; uy /= ul; uz /= ul;
-			f32 inv_t  = 1.0f / target;
-			f32 tx     = sx * inv_t, ty = sy * inv_t, tz = sz * inv_t;
-			f32 vx     = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
-			f32 ce     = ca * env, se = sa * env;
+			ux /= ul;
+			uy /= ul;
+			uz /= ul;
+			f32 inv_t = 1.0f / target;
+			f32 tx = sx * inv_t, ty = sy * inv_t, tz = sz * inv_t;
+			f32 vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+			f32 ce = ca * env, se = sa * env;
 			cur_off[0] = ux * ce + vx * se;
 			cur_off[1] = uy * ce + vy * se;
 			cur_off[2] = uz * ce + vz * se;
@@ -805,8 +863,9 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 		for (i32 j = 1; j < rsegs; j++) {
 			f32 u  = (f32)j * scale;
 			i32 si = (i32)u;
-			if (si >= segs) si = segs - 1;
-			f32        f  = u - (f32)si, f2 = f * f, f3 = f2 * f;
+			if (si >= segs)
+				si = segs - 1;
+			f32        f = u - (f32)si, f2 = f * f, f3 = f2 * f;
 			i32        i0 = si > 0 ? si - 1 : 0, i3 = si + 2 <= segs ? si + 2 : segs;
 			const f32 *p0 = &spine[i0 * 3], *p1 = &spine[si * 3], *p2 = &spine[(si + 1) * 3], *p3 = &spine[i3 * 3];
 			for (i32 k = 0; k < 3; k++) {
@@ -837,7 +896,8 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 	f32 r_frq = hair_rand01(&rng);
 	f32 r_jit = hair_rand01(&rng);
 	i32 g0    = s < hr->guide_count ? s : hr->child_guide[(s - hr->guide_count) * HAIR_CHILD_GUIDES];
-	if (g0 < 0 || g0 >= hr->guide_count) g0 = 0;
+	if (g0 < 0 || g0 >= hr->guide_count)
+		g0 = 0;
 	f32 phase    = hr->guide_phase[g0] + (s < hr->guide_count ? 0.0f : (r_jit - 0.5f) * 0.9f);
 	f32 turns    = (1.5f + 5.5f * curl) * (0.90f + 0.20f * r_frq);
 	f32 base_amp = total_len * (0.065f * curl / (1.0f + 0.85f * curl * curl)) * (0.80f + 0.40f * r_amp);
@@ -871,12 +931,12 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 		}
 		hair_frame_step(tang, uvec, vvec);
 
-		f32 t      = (f32)j * inv_rsegs;
-		f32 ein    = (t - 0.05f) * (1.0f / 0.30f);
-		ein        = ein < 0.0f ? 0.0f : (ein > 1.0f ? 1.0f : ein);
-		ein        = ein * ein * (3.0f - 2.0f * ein);
-		f32 amp_j  = base_amp * ein * (1.0f - 0.12f * t * t);
-		f32 ce     = ca * amp_j, se = sa * amp_j;
+		f32 t     = (f32)j * inv_rsegs;
+		f32 ein   = (t - 0.05f) * (1.0f / 0.30f);
+		ein       = ein < 0.0f ? 0.0f : (ein > 1.0f ? 1.0f : ein);
+		ein       = ein * ein * (3.0f - 2.0f * ein);
+		f32 amp_j = base_amp * ein * (1.0f - 0.12f * t * t);
+		f32 ce = ca * amp_j, se = sa * amp_j;
 		f32 off[3] = {uvec[0] * ce + vvec[0] * se, uvec[1] * ce + vvec[1] * se, uvec[2] * ce + vvec[2] * se};
 		f32 lmin   = t < 0.12f ? job->local_min_d * 0.4f : job->local_min_d;
 		f32 wmin   = t < 0.12f ? job->world_min_d * 0.4f : job->world_min_d;
@@ -889,7 +949,9 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 				f32 prox      = clearance * (1.0f / 0.030f);
 				prox          = prox < 0.0f ? 0.0f : (prox > 1.0f ? 1.0f : prox);
 				f32 damp      = 0.25f + 0.75f * prox;
-				off[0] *= damp; off[1] *= damp; off[2] *= damp;
+				off[0] *= damp;
+				off[1] *= damp;
+				off[2] *= damp;
 				f32 nll = sqrtf(sd_s[1] * sd_s[1] + sd_s[2] * sd_s[2] + sd_s[3] * sd_s[3]);
 				if (nll > 1e-6f) {
 					f32 nx = sd_s[1] / nll, ny = sd_s[2] / nll, nz = sd_s[3] / nll;
@@ -897,7 +959,9 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 					f32 avail = clearance > 0.0f ? clearance * 0.5f : 0.0f;
 					if (dn < -avail) {
 						f32 fix = -avail - dn;
-						off[0] += nx * fix; off[1] += ny * fix; off[2] += nz * fix;
+						off[0] += nx * fix;
+						off[1] += ny * fix;
+						off[2] += nz * fix;
 					}
 				}
 			}
@@ -910,7 +974,9 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 				f32 prox      = clearance * (1.0f / 0.045f);
 				prox          = prox < 0.0f ? 0.0f : (prox > 1.0f ? 1.0f : prox);
 				f32 damp      = 0.35f + 0.65f * prox;
-				off[0] *= damp; off[1] *= damp; off[2] *= damp;
+				off[0] *= damp;
+				off[1] *= damp;
+				off[2] *= damp;
 				f32 nll = sqrtf(sd_w[1] * sd_w[1] + sd_w[2] * sd_w[2] + sd_w[3] * sd_w[3]);
 				if (nll > 1e-6f) {
 					f32 cur_l[3] = {smooth[j * 3 + 0] + off[0], smooth[j * 3 + 1] + off[1], smooth[j * 3 + 2] + off[2]};
@@ -921,7 +987,9 @@ static void hair_apply_curl(const hair_mesh_job_t *job, i32 s, const f32 *spine,
 					f32 avail = clearance > 0.0f ? clearance * 0.5f : 0.0f;
 					if (dn < -avail) {
 						f32 fix = -avail - dn;
-						wo[0] += nx * fix; wo[1] += ny * fix; wo[2] += nz * fix;
+						wo[0] += nx * fix;
+						wo[1] += ny * fix;
+						wo[2] += nz * fix;
 						f32 lo[3];
 						hair_mat4_pt(&job->inv, wo, lo);
 						off[0] = lo[0] - smooth[j * 3 + 0];
@@ -1035,14 +1103,20 @@ static void hair_mesh_worker(void *param) {
 					for (i32 k = 0; k < 3; k++) {
 						u32 kn = (u32)(k == 2 ? 0 : k + 1);
 						u32 a = r0 + (u32)k, b = r0 + kn, c = r1 + (u32)k, d = r1 + kn;
-						*ind++ = a; *ind++ = b; *ind++ = c;
-						*ind++ = b; *ind++ = d; *ind++ = c;
+						*ind++ = a;
+						*ind++ = b;
+						*ind++ = c;
+						*ind++ = b;
+						*ind++ = d;
+						*ind++ = c;
 					}
 				}
 				u32 rl = (u32)(vb + (segs - 1) * 3);
 				for (i32 k = 0; k < 3; k++) {
 					u32 kn = (u32)(k == 2 ? 0 : k + 1);
-					*ind++ = rl + (u32)k; *ind++ = rl + kn; *ind++ = (u32)tip;
+					*ind++ = rl + (u32)k;
+					*ind++ = rl + kn;
+					*ind++ = (u32)tip;
 				}
 			}
 			else {
@@ -1051,14 +1125,20 @@ static void hair_mesh_worker(void *param) {
 					for (i32 k = 0; k < 3; k++) {
 						u32 kn = (u32)(k == 2 ? 0 : k + 1);
 						u32 a = r0 + (u32)k, b = r0 + kn, c = r1 + (u32)k, d = r1 + kn;
-						*ind++ = a; *ind++ = c; *ind++ = b;
-						*ind++ = b; *ind++ = c; *ind++ = d;
+						*ind++ = a;
+						*ind++ = c;
+						*ind++ = b;
+						*ind++ = b;
+						*ind++ = c;
+						*ind++ = d;
 					}
 				}
 				u32 rl = (u32)(vb + (segs - 1) * 3);
 				for (i32 k = 0; k < 3; k++) {
 					u32 kn = (u32)(k == 2 ? 0 : k + 1);
-					*ind++ = rl + (u32)k; *ind++ = (u32)tip; *ind++ = rl + kn;
+					*ind++ = rl + (u32)k;
+					*ind++ = (u32)tip;
+					*ind++ = rl + kn;
 				}
 			}
 		}
@@ -1078,9 +1158,9 @@ static void hair_mesh_worker(void *param) {
 					}
 					hair_frame_step(tang, uvec, vvec);
 				}
-				f32        hw      = radius * 1.5f * (1.0f - (f32)j * inv_segs);
-				const f32 *cp      = &lpts[j * 3];
-				i32        v0      = vb + j * 2, v1 = v0 + 1;
+				f32        hw = radius * 1.5f * (1.0f - (f32)j * inv_segs);
+				const f32 *cp = &lpts[j * 3];
+				i32        v0 = vb + j * 2, v1 = v0 + 1;
 				g->pos[v0 * 3 + 0] = cp[0] - uvec[0] * hw;
 				g->pos[v0 * 3 + 1] = cp[1] - uvec[1] * hw;
 				g->pos[v0 * 3 + 2] = cp[2] - uvec[2] * hw;
@@ -1089,14 +1169,20 @@ static void hair_mesh_worker(void *param) {
 				g->pos[v1 * 3 + 2] = cp[2] + uvec[2] * hw;
 				memcpy(&g->nor[v0 * 3], vvec, sizeof(f32) * 3);
 				memcpy(&g->nor[v1 * 3], vvec, sizeof(f32) * 3);
-				g->tex[v0 * 2 + 0] = tu; g->tex[v0 * 2 + 1] = tv;
-				g->tex[v1 * 2 + 0] = tu; g->tex[v1 * 2 + 1] = tv;
+				g->tex[v0 * 2 + 0] = tu;
+				g->tex[v0 * 2 + 1] = tv;
+				g->tex[v1 * 2 + 0] = tu;
+				g->tex[v1 * 2 + 1] = tv;
 			}
 			u32 *ind = &g->ind[ib];
 			for (i32 j = 0; j < segs; j++) {
 				u32 a = (u32)(vb + j * 2), b = a + 1, c = a + 2, d = a + 3;
-				*ind++ = a; *ind++ = flip ? c : b; *ind++ = flip ? b : c;
-				*ind++ = b; *ind++ = flip ? c : d; *ind++ = flip ? d : c;
+				*ind++ = a;
+				*ind++ = flip ? c : b;
+				*ind++ = flip ? b : c;
+				*ind++ = b;
+				*ind++ = flip ? c : d;
+				*ind++ = flip ? d : c;
 			}
 		}
 	}
@@ -1127,10 +1213,13 @@ mesh_geo_t *mesh_hair_node_eval(ui_node_t *node) {
 	i32  rsegs     = segs;
 	if (curl > 0.02f) {
 		i32 target = (i32)ceilf((1.5f + 5.5f * curl) * 8.0f);
-		if (target > HAIR_MAX_RENDER_SEGS) target = HAIR_MAX_RENDER_SEGS;
+		if (target > HAIR_MAX_RENDER_SEGS)
+			target = HAIR_MAX_RENDER_SEGS;
 		i32 budget = math_max(600000 / math_max(ns, 1), segs);
-		if (target > budget) target = budget;
-		if (target > rsegs) rsegs = target;
+		if (target > budget)
+			target = budget;
+		if (target > rsegs)
+			rsegs = target;
 	}
 
 	i32 strand_vc = shape == 0 ? (3 * rsegs + 1) : (2 * (rsegs + 1));
@@ -1164,10 +1253,11 @@ mesh_geo_t *mesh_hair_node_eval(ui_node_t *node) {
 	f32  child_dca     = cosf(3.14159265f / (f32)segs);
 	f32  child_dsa     = sinf(3.14159265f / (f32)segs);
 
-	hair_mesh_job_t tmpl = {hr, in, guide_lpts, g, mw, inv, base_vc, base_ic, strand_vc, strand_ic, rsegs, shape, radius, curl,
-	                        local_min_d, world_min_d, child_dca, child_dsa, flip, use_in_roots, use_sdf_push, use_world_sdf, 0, ns};
-	i32 threads = ns >= 256 ? iron_hardware_threads() : 1;
-	if (threads > HAIR_MESH_MAX_THREADS) threads = HAIR_MESH_MAX_THREADS;
+	hair_mesh_job_t tmpl    = {hr,     in,   guide_lpts,  g,           mw,        inv,       base_vc, base_ic,      strand_vc,    strand_ic,     rsegs, shape,
+	                           radius, curl, local_min_d, world_min_d, child_dca, child_dsa, flip,    use_in_roots, use_sdf_push, use_world_sdf, 0,     ns};
+	i32             threads = ns >= 256 ? iron_hardware_threads() : 1;
+	if (threads > HAIR_MESH_MAX_THREADS)
+		threads = HAIR_MESH_MAX_THREADS;
 	if (threads <= 1) {
 		hair_mesh_worker(&tmpl);
 	}

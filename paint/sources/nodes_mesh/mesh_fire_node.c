@@ -6,18 +6,18 @@
 static mesh_geo_t *mesh_fire_sparks(f32 *sparks, i32 count, f32 radius, f32 shutter, f32 radiance) {
 	mesh_geo_t *g = ops_geo_create(count * 10, count * 48);
 	for (i32 s = 0; s < count; ++s) {
-		f32   *k      = &sparks[s * 7];
-		vec4_t v      = {k[3], k[4], k[5], 0.0f};
-		f32    len    = vec4_len(v);
-		vec4_t ax     = len > 1e-6f ? vec4_mult(v, 1.0f / len) : (vec4_t){0.0f, 0.0f, 1.0f, 0.0f};
+		f32   *k   = &sparks[s * 7];
+		vec4_t v   = {k[3], k[4], k[5], 0.0f};
+		f32    len = vec4_len(v);
+		vec4_t ax  = len > 1e-6f ? vec4_mult(v, 1.0f / len) : (vec4_t){0.0f, 0.0f, 1.0f, 0.0f};
 		// Deterministic per-spark size & brightness variation from position/heat hash
-		f32    var    = 0.60f + 0.75f * (f32)(((u32)(s * 2654435761u) >> 16) & 255u) / 255.0f;
-		f32    r      = radius * var;
-		f32    hl     = fmaxf(r * 2.5f, fminf(len * shutter * 0.5f, radius * 36.0f));
-		f32    body   = hl * 0.68f;
-		vec4_t t      = fabsf(ax.z) < 0.9f ? (vec4_t){0.0f, 0.0f, 1.0f, 0.0f} : (vec4_t){1.0f, 0.0f, 0.0f, 0.0f};
-		vec4_t b0     = vec4_norm(vec4_cross(ax, t));
-		vec4_t b1     = vec4_cross(ax, b0);
+		f32    var     = 0.60f + 0.75f * (f32)(((u32)(s * 2654435761u) >> 16) & 255u) / 255.0f;
+		f32    r       = radius * var;
+		f32    hl      = fmaxf(r * 2.5f, fminf(len * shutter * 0.5f, radius * 36.0f));
+		f32    body    = hl * 0.68f;
+		vec4_t t       = fabsf(ax.z) < 0.9f ? (vec4_t){0.0f, 0.0f, 1.0f, 0.0f} : (vec4_t){1.0f, 0.0f, 0.0f, 0.0f};
+		vec4_t b0      = vec4_norm(vec4_cross(ax, t));
+		vec4_t b1      = vec4_cross(ax, b0);
 		vec4_t dir[10] = {
 		    vec4_mult(ax, hl),
 		    vec4_mult(ax, -hl),
@@ -47,10 +47,7 @@ static mesh_geo_t *mesh_fire_sparks(f32 *sparks, i32 count, f32 radius, f32 shut
 		}
 		// Front cap (0 -> ring 2..5), middle quad barrel (ring 2..5 <-> ring 6..9), back cap (1 -> ring 6..9)
 		i32 tris[48] = {
-		    0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 2,
-		    2, 6, 7, 2, 7, 3, 3, 7, 8, 3, 8, 4,
-		    4, 8, 9, 4, 9, 5, 5, 9, 6, 5, 6, 2,
-		    1, 7, 6, 1, 8, 7, 1, 9, 8, 1, 6, 9,
+		    0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 2, 2, 6, 7, 2, 7, 3, 3, 7, 8, 3, 8, 4, 4, 8, 9, 4, 9, 5, 5, 9, 6, 5, 6, 2, 1, 7, 6, 1, 8, 7, 1, 9, 8, 1, 6, 9,
 		};
 		for (i32 i = 0; i < 48; ++i) {
 			g->ind[s * 48 + i] = s * 10 + tris[i];

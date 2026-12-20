@@ -185,13 +185,12 @@ static f32 *ops_skin_eval_mats(ops_skin_view_t *v, i32 frame, skin_bone_rot_t *r
 		f32 r10 = t * ux * uy + s * uz, r11 = t * uy * uy + c, r12 = t * uy * uz - s * ux;
 		f32 r20 = t * ux * uz - s * uy, r21 = t * uy * uz + s * ux, r22 = t * uz * uz + c;
 		f32 d[12] = {
-		    r00, r01, r02, px - (r00 * px + r01 * py + r02 * pz),
-		    r10, r11, r12, py - (r10 * px + r11 * py + r12 * pz),
+		    r00, r01, r02, px - (r00 * px + r01 * py + r02 * pz), r10, r11, r12, py - (r10 * px + r11 * py + r12 * pz),
 		    r20, r21, r22, pz - (r20 * px + r21 * py + r22 * pz),
 		};
 
 		for (u32 j = 0; j < jc; ++j) {
-			i32 p = (i32)j;
+			i32 p     = (i32)j;
 			u32 s_cnt = 0;
 			while (p >= 0 && (u32)p < jc && p != bone && s_cnt++ < jc) {
 				p = v->parents[p];
@@ -258,17 +257,17 @@ typedef struct {
 } ops_skin_job_t;
 
 static void ops_skin_pack_worker(void *param) {
-	ops_skin_job_t *job    = (ops_skin_job_t *)param;
-	const f32      *pos    = job->v->pos;
-	const f32      *nor    = job->v->nor;
+	ops_skin_job_t *job     = (ops_skin_job_t *)param;
+	const f32      *pos     = job->v->pos;
+	const f32      *nor     = job->v->nor;
 	const f32      *weights = job->v->weights;
-	const u16      *joints = job->v->joints;
-	const f32      *fm     = job->fm;
-	u32             jc     = job->v->h->joint_count;
-	i16            *posa   = job->posa;
-	i16            *nora   = job->nora;
-	f32             inv    = job->inv;
-	f32             mx     = 0.0f;
+	const u16      *joints  = job->v->joints;
+	const f32      *fm      = job->fm;
+	u32             jc      = job->v->h->joint_count;
+	i16            *posa    = job->posa;
+	i16            *nora    = job->nora;
+	f32             inv     = job->inv;
+	f32             mx      = 0.0f;
 
 	for (u32 i = job->start; i < job->end; ++i) {
 		const f32 *p  = pos + i * 3;
@@ -420,21 +419,21 @@ mat4_t ops_skin_bone_mat(buffer_t *blob, i32 frame, i32 bone, skin_bone_rot_t *r
 
 // parents, heads and tails can be NULL to leave out the bone section
 buffer_t *ops_skin_blob_create(char *name, i32 vc, f32 *pos, f32 *nor, f32 *tex, i32 ic, u32 *ind, u16 *joints, f32 *weights, i32 jc, i32 fc, f32 *mats,
-                                i32 *parents, f32 *heads, f32 *tails) {
+                               i32 *parents, f32 *heads, f32 *tails) {
 	u32       name_len = name != NULL ? (u32)strlen(name) : 0;
 	u32       size     = ops_skin_size(vc, ic, jc, fc, name_len);
 	bool      bones    = parents != NULL && heads != NULL && tails != NULL;
 	buffer_t *blob     = buffer_create(size + (bones ? 4 + jc * 7 * 4 : 0));
 	memset(blob->buffer, 0, blob->length);
 	ops_skin_header_t *h = (ops_skin_header_t *)blob->buffer;
-	h->magic              = OPS_SKIN_MAGIC;
-	h->version            = OPS_SKIN_VERSION;
-	h->vertex_count       = vc;
-	h->index_count        = ic;
-	h->joint_count        = jc;
-	h->frame_count        = fc;
-	h->scale_pos          = 1.0f;
-	h->name_len           = name_len;
+	h->magic             = OPS_SKIN_MAGIC;
+	h->version           = OPS_SKIN_VERSION;
+	h->vertex_count      = vc;
+	h->index_count       = ic;
+	h->joint_count       = jc;
+	h->frame_count       = fc;
+	h->scale_pos         = 1.0f;
+	h->name_len          = name_len;
 	ops_skin_view_t v;
 	ops_skin_view(blob, &v);
 	memcpy(v.name, name, name_len);

@@ -458,9 +458,9 @@ static bool minic_tcc_is_stateless(const char *text) {
 struct minic_tcc_prog {
 	TCCState *s;
 	void (*fn)(void);
-	char     *text;
-	uint64_t  hash;
-	bool      cached;
+	char    *text;
+	uint64_t hash;
+	bool     cached;
 };
 
 #define MINIC_TCC_CACHE_MAX 64

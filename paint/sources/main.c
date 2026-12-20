@@ -313,10 +313,10 @@ void _kickstart() {
 
 	ui_toolbar_tool_names = any_array_create_from_raw(
 	    (void *[]){
-	        _tr("Brush"),     _tr("Eraser"),  _tr("Fill"),     _tr("Decal"),   _tr("Text"),   _tr("Clone"), _tr("Blur"),      _tr("Particle"),
-	        _tr("ColorID"),   _tr("Picker"),  _tr("Material"), _tr("Cursor"),  _tr("Select"), _tr("Empty"), _tr("Plane"),     _tr("Cube"),
-	        _tr("Sphere"),    _tr("Cone"),    _tr("Cylinder"), _tr("Capsule"), _tr("Torus"),  _tr("Text"),  _tr("Path"),      _tr("Curve"),
-	        _tr("Subdivide"), _tr("Extrude"), _tr("Bake"), // Hidden, used by Bake Texture node
+	        _tr("Brush"),    _tr("Eraser"),  _tr("Fill"),   _tr("Decal"),     _tr("Text"),     _tr("Clone"),   _tr("Blur"),
+	        _tr("Particle"), _tr("ColorID"), _tr("Picker"), _tr("Material"),  _tr("Cursor"),   _tr("Select"),  _tr("Empty"),
+	        _tr("Plane"),    _tr("Cube"),    _tr("Sphere"), _tr("Cone"),      _tr("Cylinder"), _tr("Capsule"), _tr("Torus"),
+	        _tr("Text"),     _tr("Path"),    _tr("Curve"),  _tr("Subdivide"), _tr("Extrude"),  _tr("Bake"), // Hidden, used by Bake Texture node
 	    },
 	    27);
 

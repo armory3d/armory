@@ -212,10 +212,10 @@ static void ocean_gpu_destroy(physics_ocean_t *o) {
 
 // 2D Stockham auto-sort radix-2 IFFT; 2*log2(N) is always even, so result lands back in field
 static void ocean_gpu_fft2d(physics_ocean_t *o, gpu_texture_t *field, ocean_gpu_constants_t *c) {
-	ocean_gpu_t   *g    = o->gpu;
-	gpu_texture_t *a    = field;
-	gpu_texture_t *b    = &g->fft_tmp;
-	int            n    = o->res;
+	ocean_gpu_t   *g = o->gpu;
+	gpu_texture_t *a = field;
+	gpu_texture_t *b = &g->fft_tmp;
+	int            n = o->res;
 	for (int axis = 0; axis < 2; ++axis) {
 		c->p2[0] = (float)axis;
 		for (int p = 1; p < n; p *= 2) {
@@ -229,8 +229,8 @@ static void ocean_gpu_fft2d(physics_ocean_t *o, gpu_texture_t *field, ocean_gpu_
 }
 
 static void ocean_gpu_update_depth(physics_ocean_t *o) {
-	ocean_gpu_t *g = o->gpu;
-	int          n = o->wake_res;
+	ocean_gpu_t *g           = o->gpu;
+	int          n           = o->wake_res;
 	int          any_shallow = 0;
 	for (int y = 0; y < n; ++y) {
 		float wy = o->min_y + ((float)y + 0.5f) / (float)n * o->size_y;
@@ -321,10 +321,10 @@ physics_ocean_t *physics_ocean_create(int res, float min_x, float min_y, float s
 	o->last_dt       = 1.0f / 24.0f;
 	o->h0_dirty      = 1;
 
-	int pcount       = o->phys_res * o->phys_res * 4;
-	o->disp          = calloc(pcount, sizeof(float));
-	o->prev_disp     = calloc(pcount, sizeof(float));
-	o->depth         = calloc(o->wake_res * o->wake_res, sizeof(float));
+	int pcount          = o->phys_res * o->phys_res * 4;
+	o->disp             = calloc(pcount, sizeof(float));
+	o->prev_disp        = calloc(pcount, sizeof(float));
+	o->depth            = calloc(o->wake_res * o->wake_res, sizeof(float));
 	o->collider_version = physics_collider_version() - 1;
 	return o;
 }
@@ -355,28 +355,28 @@ void physics_ocean_add_body(physics_ocean_t *o, vec4_t pos, vec4_t half, quat_t 
 		return;
 	}
 	// Layout matches 64x4 RGBA128 texture: row r is at offset r * PHYSICS_OCEAN_MAX_BODIES * 4
-	int   b    = o->body_count++;
-	int   s    = PHYSICS_OCEAN_MAX_BODIES * 4;
-	float *r0  = &o->body_rows[0 * s + b * 4];
-	float *r1  = &o->body_rows[1 * s + b * 4];
-	float *r2  = &o->body_rows[2 * s + b * 4];
-	float *r3  = &o->body_rows[3 * s + b * 4];
-	r0[0]      = pos.x;
-	r0[1]      = pos.y;
-	r0[2]      = pos.z;
-	r0[3]      = is_box ? 1.0f : 0.0f;
-	r1[0]      = half.x;
-	r1[1]      = half.y;
-	r1[2]      = half.z;
-	r1[3]      = 0.0f;
-	r2[0]      = rot.x;
-	r2[1]      = rot.y;
-	r2[2]      = rot.z;
-	r2[3]      = rot.w;
-	r3[0]      = vel.x;
-	r3[1]      = vel.y;
-	r3[2]      = vel.z;
-	r3[3]      = sqrtf(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
+	int    b  = o->body_count++;
+	int    s  = PHYSICS_OCEAN_MAX_BODIES * 4;
+	float *r0 = &o->body_rows[0 * s + b * 4];
+	float *r1 = &o->body_rows[1 * s + b * 4];
+	float *r2 = &o->body_rows[2 * s + b * 4];
+	float *r3 = &o->body_rows[3 * s + b * 4];
+	r0[0]     = pos.x;
+	r0[1]     = pos.y;
+	r0[2]     = pos.z;
+	r0[3]     = is_box ? 1.0f : 0.0f;
+	r1[0]     = half.x;
+	r1[1]     = half.y;
+	r1[2]     = half.z;
+	r1[3]     = 0.0f;
+	r2[0]     = rot.x;
+	r2[1]     = rot.y;
+	r2[2]     = rot.z;
+	r2[3]     = rot.w;
+	r3[0]     = vel.x;
+	r3[1]     = vel.y;
+	r3[2]     = vel.z;
+	r3[3]     = sqrtf(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
 }
 
 void physics_ocean_step(physics_ocean_t *o, float dt, float time) {
@@ -439,8 +439,8 @@ void physics_ocean_get_wake(physics_ocean_t *o, int16_t *out_eta_foam) {
 	float       *raw = malloc(sizeof(float) * 4 * n);
 	gpu_get_render_target_pixels(&g->wake[o->wake_cur], (uint8_t *)raw);
 	for (int i = 0; i < n; ++i) {
-		float eta  = fminf(fmaxf(raw[i * 4] / 2.0f, -1.0f), 1.0f);
-		float foam = fminf(fmaxf(raw[i * 4 + 2], 0.0f), 1.0f);
+		float eta               = fminf(fmaxf(raw[i * 4] / 2.0f, -1.0f), 1.0f);
+		float foam              = fminf(fmaxf(raw[i * 4 + 2], 0.0f), 1.0f);
 		out_eta_foam[i * 2]     = (int16_t)(eta * 32767.0f);
 		out_eta_foam[i * 2 + 1] = (int16_t)(foam * 32767.0f);
 	}

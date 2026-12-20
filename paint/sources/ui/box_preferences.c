@@ -130,7 +130,8 @@ void box_preferences_interface_tab() {
 		g_config->window_scale = box_preferences_scale;
 		f32 scale              = g_config->window_scale;
 		f32 status_h           = ui_dock_get_size(DOCK_ROLE_STATUS);
-		ui_dock_set_size(DOCK_ROLE_STATUS, status_h <= ui_statusbar_default_h * old_scale ? math_floor(ui_statusbar_default_h * scale) : ui_dock_status_expanded_h(g_config->large_asset_previews));
+		ui_dock_set_size(DOCK_ROLE_STATUS, status_h <= ui_statusbar_default_h * old_scale ? math_floor(ui_statusbar_default_h * scale)
+		                                                                                  : ui_dock_status_expanded_h(g_config->large_asset_previews));
 		ui_dock_set_size(DOCK_ROLE_SIDEBAR, math_floor(ui_base_sidebar_default_w(g_config->large_asset_previews) * scale));
 		box_preferences_set_scale();
 	}

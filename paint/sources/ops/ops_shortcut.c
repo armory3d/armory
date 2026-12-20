@@ -18,11 +18,11 @@ void ops_shortcut_undo_redo() {
 		}
 		else if (mouse_released("middle") && sys_time() - ops_shortcut_redo_tap_time < 0.1) {
 			ops_shortcut_redo_tap_time = ops_shortcut_undo_tap_time = 0;
-			redo_pressed                                              = true;
+			redo_pressed                                            = true;
 		}
 		else if (mouse_released("right") && sys_time() - ops_shortcut_undo_tap_time < 0.1) {
 			ops_shortcut_redo_tap_time = ops_shortcut_undo_tap_time = 0;
-			undo_pressed                                              = true;
+			undo_pressed                                            = true;
 		}
 	}
 

@@ -2444,8 +2444,7 @@ static void *vb_staging_alloc(VkDeviceSize size, VkBuffer *out_buf, VkDeviceMemo
 	if (size > VB_STAGING_MAX_CAP) {
 		*out_buf = NULL;
 		*out_off = 0;
-		_gpu_buffer_init(out_buf, out_mem, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-		                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+		_gpu_buffer_init(out_buf, out_mem, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 		if (*out_mem == VK_NULL_HANDLE) {
 			return NULL;
 		}
@@ -2493,8 +2492,8 @@ static void _gpu_buffer_copy_offset(VkBuffer dest, VkBuffer source, VkDeviceSize
 		vkCmdEndRendering(command_buffer);
 	}
 	bool                 raytrace = gpu_raytrace_supported();
-	VkPipelineStageFlags rw_stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
-	                                (raytrace ? VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0);
+	VkPipelineStageFlags rw_stage =
+	    VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | (raytrace ? VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0);
 	VkAccessFlags rw_access = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT |
 	                          (raytrace ? VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT : 0);
 	if (pre_barrier) {
@@ -2709,15 +2708,15 @@ static uint32_t                      vb_version_last[GPU_RAYTRACE_MAX_OBJECTS];
 static gpu_buffer_t                 *ib[GPU_RAYTRACE_MAX_OBJECTS];
 static uint32_t                      ib_version_last[GPU_RAYTRACE_MAX_OBJECTS];
 static VkDeviceSize                  blas_cap[GPU_RAYTRACE_MAX_OBJECTS];
-static VkDeviceSize                  tlas_cap          = 0;
-static VkDeviceSize                  instances_cap     = 0;
-static VkBuffer                      as_scratch_buf    = VK_NULL_HANDLE;
-static VkDeviceMemory                as_scratch_mem    = VK_NULL_HANDLE;
-static VkDeviceSize                  as_scratch_cap    = 0;
-static VkCommandBuffer               as_cmd_buf        = VK_NULL_HANDLE;
-static VkFence                       as_fence          = VK_NULL_HANDLE;
-static int                           vb_count          = 0;
-static int                           vb_count_last     = 0;
+static VkDeviceSize                  tlas_cap       = 0;
+static VkDeviceSize                  instances_cap  = 0;
+static VkBuffer                      as_scratch_buf = VK_NULL_HANDLE;
+static VkDeviceMemory                as_scratch_mem = VK_NULL_HANDLE;
+static VkDeviceSize                  as_scratch_cap = 0;
+static VkCommandBuffer               as_cmd_buf     = VK_NULL_HANDLE;
+static VkFence                       as_fence       = VK_NULL_HANDLE;
+static int                           vb_count       = 0;
+static int                           vb_count_last  = 0;
 static inst_t                        instances[16384];
 static int                           instances_count   = 0;
 static VkBuffer                      instance_data_buf = VK_NULL_HANDLE;
@@ -3506,12 +3505,12 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 		};
 		uint32_t prim_count = ib[i]->count / 3;
 		blas_infos[idx]     = (VkAccelerationStructureBuildGeometryInfoKHR){
-		        .sType         = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-		        .type          = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-		        .flags         = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-		        .mode          = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
-		        .geometryCount = 1,
-		        .pGeometries   = &blas_geoms[idx],
+		    .sType         = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+		    .type          = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+		    .flags         = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
+		    .mode          = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+		    .geometryCount = 1,
+		    .pGeometries   = &blas_geoms[idx],
 		};
 		VkAccelerationStructureBuildSizesInfoKHR sizes = {
 		    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
@@ -3527,8 +3526,8 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 				vkFreeMemory(device, accel->impl.bottom_level_mem[i], NULL);
 				vkDestroyBuffer(device, accel->impl.bottom_level_buffer[i], NULL);
 			}
-			create_address_buffer(sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-			                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &accel->impl.bottom_level_buffer[i], &accel->impl.bottom_level_mem[i]);
+			create_address_buffer(sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+			                      &accel->impl.bottom_level_buffer[i], &accel->impl.bottom_level_mem[i]);
 			blas_cap[i] = sizes.accelerationStructureSize;
 		}
 		VkAccelerationStructureCreateInfoKHR create_info = {
@@ -3547,7 +3546,7 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 		blas_ranges[idx]                                          = (VkAccelerationStructureBuildRangeInfoKHR){.primitiveCount = prim_count};
 		blas_scratch_total                                        = (blas_scratch_total + 255ULL) & ~255ULL;
 		blas_scratch_off[idx]                                     = blas_scratch_total;
-		blas_scratch_total                                       += sizes.buildScratchSize;
+		blas_scratch_total += sizes.buildScratchSize;
 	}
 
 	// Top level: reuse persistent host-visible instances buffer & TLAS backing buffer
@@ -3615,8 +3614,8 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 			vkFreeMemory(device, accel->impl.top_level_mem, NULL);
 			vkDestroyBuffer(device, accel->impl.top_level_buffer, NULL);
 		}
-		create_address_buffer(tlas_sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-		                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &accel->impl.top_level_buffer, &accel->impl.top_level_mem);
+		create_address_buffer(tlas_sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+		                      &accel->impl.top_level_buffer, &accel->impl.top_level_mem);
 		tlas_cap = tlas_sizes.accelerationStructureSize;
 	}
 	VkAccelerationStructureCreateInfoKHR tlas_create = {
@@ -3675,8 +3674,8 @@ void gpu_raytrace_acceleration_structure_build(gpu_acceleration_structure_t *acc
 		    .srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		    .dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
 		};
-		vkCmdPipelineBarrier(as_cmd_buf, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-		                     VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &barrier, 0, NULL, 0, NULL);
+		vkCmdPipelineBarrier(as_cmd_buf, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1,
+		                     &barrier, 0, NULL, 0, NULL);
 	}
 	VkAccelerationStructureBuildRangeInfoKHR        tlas_range  = {.primitiveCount = tlas_prims};
 	const VkAccelerationStructureBuildRangeInfoKHR *tlas_ranges = &tlas_range;

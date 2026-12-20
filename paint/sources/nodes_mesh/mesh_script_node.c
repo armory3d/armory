@@ -249,8 +249,8 @@ static void nodes_mesh_script_copy_clean(mesh_geo_t *dst, mesh_geo_t *src, i32 v
 	if (src == NULL || src->pos == NULL || src->nor == NULL || src->tex == NULL || src->ind == NULL) {
 		return;
 	}
-	i32 vc = src->vertex_count < 0 ? 0 : (src->vertex_count > src->vertex_capacity ? src->vertex_capacity : src->vertex_count);
-	i32 ic = src->index_count < 0 ? 0 : (src->index_count > src->index_capacity ? src->index_capacity : src->index_count);
+	i32  vc = src->vertex_count < 0 ? 0 : (src->vertex_count > src->vertex_capacity ? src->vertex_capacity : src->vertex_count);
+	i32  ic = src->index_count < 0 ? 0 : (src->index_count > src->index_capacity ? src->index_capacity : src->index_count);
 	f32 *dp = dst->pos + voff * 3;
 	f32 *dn = dst->nor + voff * 3;
 	f32 *dt = dst->tex + voff * 2;
@@ -273,14 +273,14 @@ static void nodes_mesh_script_copy_clean(mesh_geo_t *dst, mesh_geo_t *src, i32 v
 }
 
 mesh_geo_t *mesh_geo_join(mesh_geo_t *a, mesh_geo_t *b) {
-	i32 avc = (a != NULL && a->pos != NULL && a->nor != NULL && a->tex != NULL && a->ind != NULL)
-	              ? (a->vertex_count < 0 ? 0 : (a->vertex_count > a->vertex_capacity ? a->vertex_capacity : a->vertex_count))
-	              : 0;
-	i32 aic = (avc > 0 && a->index_count > 0) ? (a->index_count > a->index_capacity ? a->index_capacity : a->index_count) : 0;
-	i32 bvc = (b != NULL && b->pos != NULL && b->nor != NULL && b->tex != NULL && b->ind != NULL)
-	              ? (b->vertex_count < 0 ? 0 : (b->vertex_count > b->vertex_capacity ? b->vertex_capacity : b->vertex_count))
-	              : 0;
-	i32 bic = (bvc > 0 && b->index_count > 0) ? (b->index_count > b->index_capacity ? b->index_capacity : b->index_count) : 0;
+	i32         avc = (a != NULL && a->pos != NULL && a->nor != NULL && a->tex != NULL && a->ind != NULL)
+	                      ? (a->vertex_count < 0 ? 0 : (a->vertex_count > a->vertex_capacity ? a->vertex_capacity : a->vertex_count))
+	                      : 0;
+	i32         aic = (avc > 0 && a->index_count > 0) ? (a->index_count > a->index_capacity ? a->index_capacity : a->index_count) : 0;
+	i32         bvc = (b != NULL && b->pos != NULL && b->nor != NULL && b->tex != NULL && b->ind != NULL)
+	                      ? (b->vertex_count < 0 ? 0 : (b->vertex_count > b->vertex_capacity ? b->vertex_capacity : b->vertex_count))
+	                      : 0;
+	i32         bic = (bvc > 0 && b->index_count > 0) ? (b->index_count > b->index_capacity ? b->index_capacity : b->index_count) : 0;
 	mesh_geo_t *dst = ops_geo_create_uninit(avc + bvc, (aic - aic % 3) + (bic - bic % 3));
 	i32         io  = 0;
 	if (avc > 0) {

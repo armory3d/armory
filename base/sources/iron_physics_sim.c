@@ -487,19 +487,19 @@ enum {
 	SIM_K_ADVECT_CORR,
 };
 
-#define SIM_GPU_DONE       5 // Scalars, C_* in gpu_sim.shader
-#define SIM_GPU_SPEED      7
-#define SIM_GPU_GAS        8
-#define SIM_GPU_T          96 // Queued ahead, the frame's: time stepped, substep size, idle, most iterations, substeps
-#define SIM_GPU_FRAME      5
-#define SIM_GPU_REDUCE     65536 // Threads of the kernels that sum over the cells
-#define SIM_GPU_BODY_FIXED 1024.0f
-#define SIM_GPU_MAX_BODIES 256
+#define SIM_GPU_DONE          5 // Scalars, C_* in gpu_sim.shader
+#define SIM_GPU_SPEED         7
+#define SIM_GPU_GAS           8
+#define SIM_GPU_T             96 // Queued ahead, the frame's: time stepped, substep size, idle, most iterations, substeps
+#define SIM_GPU_FRAME         5
+#define SIM_GPU_REDUCE        65536 // Threads of the kernels that sum over the cells
+#define SIM_GPU_BODY_FIXED    1024.0f
+#define SIM_GPU_MAX_BODIES    256
 #define SIM_GPU_PCG_ITERS     200
 #define SIM_GPU_PCG_GAS_ITERS 24
-#define SIM_GPU_LEVELS     6    // Multigrid
-#define SIM_GPU_COARSEST   2    // Sweeps on the coarsest level
-#define SIM_GPU_SDF_RADIUS 3.0f // Cells, the colliders particles see
+#define SIM_GPU_LEVELS        6    // Multigrid
+#define SIM_GPU_COARSEST      2    // Sweeps on the coarsest level
+#define SIM_GPU_SDF_RADIUS    3.0f // Cells, the colliders particles see
 
 // Where reading back is slow, the substeps are sized on the gpu (gpu_sim.shader built with _QUEUE_AHEAD, see base/project.c). A frame's
 // substeps and the iterations of their solves are then queued without waiting on the gpu: as many as the last frame needed, the ones
