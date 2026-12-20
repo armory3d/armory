@@ -172,6 +172,34 @@ ui_node_link_t *sender_receiver_resolve_link(ui_node_t_array_t *nodes, ui_node_l
 	return NULL;
 }
 
+static ui_node_link_t *sender_receiver_made_links = NULL; // Replaced by the next call
+
+// The links of a canvas as if Senders and Receivers were not there (the brush parser wires nodes to each other)
+
+void sender_receiver_resolved_links(ui_node_t_array_t *nodes, ui_node_link_t_array_t *links, ui_node_link_t_array_t *out) {
+	i32 made = 0;
+	free(sender_receiver_made_links);
+	sender_receiver_made_links = links->length > 0 ? malloc(sizeof(ui_node_link_t) * links->length) : NULL;
+	for (i32 i = 0; i < links->length; ++i) {
+		ui_node_link_t *l  = links->buffer[i];
+		ui_node_t      *to = ui_get_node(nodes, l->to_id);
+		if (to != NULL && sender_receiver_is_sender(to)) {
+			continue;
+		}
+		ui_node_t *from = ui_get_node(nodes, l->from_id);
+		if (from == NULL || !sender_receiver_is_receiver(from)) {
+			any_array_push(out, l);
+			continue;
+		}
+		ui_node_link_t *up = sender_receiver_resolve_link(nodes, links, l);
+		if (up != NULL) {
+			ui_node_link_t *r = &sender_receiver_made_links[made++];
+			*r = (ui_node_link_t){.id = l->id, .from_id = up->from_id, .from_socket = up->from_socket, .to_id = l->to_id, .to_socket = l->to_socket};
+			any_array_push(out, r);
+		}
+	}
+}
+
 static bool sender_receiver_pick(ui_node_t_array_t *nodes, ui_node_link_t_array_t *links, ui_node_t *receiver, char *name) {
 	if (name[0] != '\0') {
 		ui_node_t *sender = sender_receiver_find_sender(nodes, name, NULL);

@@ -1,6 +1,6 @@
 #include "../global.h"
 
-void sender_node_init() {
+static ui_node_t *sender_node_create_def() {
 
 	ui_node_t *sender_node_def = ui_node_create(
 	    (ui_node_t){.id     = 0,
@@ -40,5 +40,14 @@ void sender_node_init() {
 	                .width = 0,
 	                .flags = UI_NODE_FLAG_DOT});
 
-	any_array_push(nodes_material_utilities, sender_node_def);
+	return sender_node_def;
+}
+
+void sender_node_init() {
+	any_array_push(nodes_material_utilities, sender_node_create_def());
+}
+
+// Brush nodes: the same node, links are resolved before the logic nodes are built (parser_logic_parse)
+void sender_node_brush_init() {
+	any_array_push(nodes_brush_category0, sender_node_create_def());
 }

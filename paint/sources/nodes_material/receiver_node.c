@@ -26,7 +26,7 @@ char *receiver_node_value(ui_node_t *node, ui_node_socket_t *socket) {
 	return receiver_node_resolve(node, false);
 }
 
-void receiver_node_init() {
+static ui_node_t *receiver_node_create_def() {
 
 	ui_node_t *receiver_node_def = ui_node_create(
 	    (ui_node_t){.id      = 0,
@@ -66,7 +66,16 @@ void receiver_node_init() {
 	                .width = 0,
 	                .flags = UI_NODE_FLAG_DOT});
 
-	any_array_push(nodes_material_utilities, receiver_node_def);
+	return receiver_node_def;
+}
+
+void receiver_node_init() {
+	any_array_push(nodes_material_utilities, receiver_node_create_def());
 	any_map_set(parser_material_node_vectors, "RECEIVER", receiver_node_vector);
 	any_map_set(parser_material_node_values, "RECEIVER", receiver_node_value);
+}
+
+// Brush nodes: the same node, links are resolved before the logic nodes are built (parser_logic_parse)
+void receiver_node_brush_init() {
+	any_array_push(nodes_brush_category0, receiver_node_create_def());
 }
