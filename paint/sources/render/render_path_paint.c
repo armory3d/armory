@@ -683,10 +683,12 @@ void render_path_paint_commands_paint(bool dilation) {
 	}
 	else if (g_context->tool == TOOL_TYPE_CURSOR) {
 		if (g_context->pick_object_id) {
-			mesh_object_t *o   = render_path_paint_pick_object();
-			bool           hit = o != NULL;
+			mesh_object_t *o        = render_path_paint_pick_object();
+			bool           hit      = o != NULL;
+			render_gizmo_picked_uid = hit ? o->base->uid : -1;
 			history_object_select_begin();
 			if (hit) {
+				mesh_object_t *prev = g_context->paint_object;
 				if (keyboard_down("shift")) {
 					// Added to the selection, the clicked mesh becomes the active one
 					tab_meshes_add_objects(any_array_create_from_raw((void *[]){o}, 1));
@@ -699,6 +701,10 @@ void render_path_paint_commands_paint(bool dilation) {
 				}
 				context_deselected_uid    = -1;
 				ui_header_handle->redraws = 2;
+				if (ui_nodes_show && ui_nodes_canvas_type == CANVAS_TYPE_MESH && prev != g_context->paint_object) {
+					ui_nodes_group_stack->length = 0;
+					ui_nodes_hwnd->redraws       = 2;
+				}
 				tab_meshes_reveal_slot(g_context->paint_object);
 
 				// g_context->layer->object_mask = index + 1;

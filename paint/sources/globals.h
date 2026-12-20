@@ -388,6 +388,7 @@ bool            render_path_paint_push_undo_last;
 bool            render_path_paint_baking      = false;
 bool            render_path_paint_fill_pick   = false;
 bool            render_gizmo_rect_undo_pushed = false;
+i32             render_gizmo_picked_uid       = -1;
 bool            ui_box_show                   = false;
 ui_window_t    *ui_box_hwnd;
 bool            ui_box_click_to_hide  = true;
