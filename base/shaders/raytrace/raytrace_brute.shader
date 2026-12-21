@@ -2710,8 +2710,8 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 					float  vref = clamp(bm * bm * 1.05, 0.004, 1.8);
 					float3 vv   = float3(clamp(bmr * bmr * 1.05, 0.003, 1.8), max(vref * 0.25, 0.003), min(vref * 4.0, 2.4));
 					float3 iv   = float3(1.0, 1.0, 1.0) / vv;
-					float3 e2   = exp(-2.0 * iv);
-					float3 mn   = iv / max(float3(1.0, 1.0, 1.0) - e2, float3(0.00001, 0.00001, 0.00001));
+					float3 e2v  = exp(-2.0 * iv);
+					float3 mn   = iv / max(float3(1.0, 1.0, 1.0) - e2v, float3(0.00001, 0.00001, 0.00001));
 					float  sw   = clamp((0.18 * bn + 0.72 * bn * bn) * 0.65, 0.08, 1.5);
 					float2 ts   = float2(sw, sw * 2.2);
 					float2 its  = float2(1.0, 1.0) / ts;
@@ -2765,19 +2765,19 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 					float phi = 0.0;
 					float pa  = 0.0;
 					if (sel < w_p.x) {
-						sti      = hair_sample_sin_ti(cs0.x, cs0.y, vv.x, e2.x, u1, u2);
+						sti      = hair_sample_sin_ti(cs0.x, cs0.y, vv.x, e2v.x, u1, u2);
 						float sp = clamp(2.0 * u3 - 1.0, -0.9999, 0.9999);
 						phi      = 2.0 * atan2(sp, sqrt(max(1.0 - sp * sp, 0.0)));
 						pa       = abs(phi);
 					}
 					else if (sel < w_p.x + w_p.y) {
-						sti      = hair_sample_sin_ti(cs0.z, cs0.w, vv.y, e2.y, u1, u2);
+						sti      = hair_sample_sin_ti(cs0.z, cs0.w, vv.y, e2v.y, u1, u2);
 						float dp = hair_sample_tlog(u3, ts.x, tk.x);
 						phi      = PI - dp;
 						pa       = PI - abs(dp);
 					}
 					else {
-						sti = hair_sample_sin_ti(cs2.x, cs2.y, vv.z, e2.z, u1, u2);
+						sti = hair_sample_sin_ti(cs2.x, cs2.y, vv.z, e2v.z, u1, u2);
 						phi = hair_sample_tlog(u3, ts.y, tk.y);
 						pa  = abs(phi);
 					}
