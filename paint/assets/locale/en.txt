@@ -15,6 +15,7 @@ About...
 Absolute
 Add
 Add Animation
+Add Frame
 Add Swatch
 Add new swatch
 Add picked color to swatches
@@ -592,6 +593,7 @@ Reimport Mesh
 Reimport Textures
 Relative Offset
 Remove
+Remove from Frame
 Rename Layer
 Renderer
 Reoriented

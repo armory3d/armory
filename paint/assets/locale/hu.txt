@@ -15,6 +15,7 @@ Névjegy...
 Abszolút
 Hozzáadás
 Animáció hozzáadása
+
 Színminta hozzáadása
 Új színminta hozzáadása
 Kiválasztott szín hozzáadása a mintákhoz
@@ -592,6 +593,7 @@ Háló újraimportálása
 Textúrák újraimportálása
 Relatív eltolás
 Eltávolítás
+
 Réteg átnevezése
 Renderelő
 Áttájolt
