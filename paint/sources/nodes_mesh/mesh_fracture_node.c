@@ -541,14 +541,14 @@ static f32 *fracture_thickness(mesh_geo_t *in, f32 thick) {
 	return th;
 }
 
-// ============================================================================
 // Solid 3D Volumetric Voronoi Clipper (with Jagged Cracks + Concrete Relief)
-// ============================================================================
 
 typedef struct {
 	f32 pos[3];
 	f32 nor[3];
+	f32 enor[3]; // Shell mode: smooth welded extrusion normal
 	f32 tex[2];
+	f32 thick;    // Shell mode: per-vertex shell thickness
 	u8  interior; // 1 = interior cap vertex (receives extra craggy concrete relief)
 } fr_vtx_t;
 
@@ -557,6 +557,7 @@ typedef struct {
 	f32      cap_n[3];
 	u32      cap_key;
 	u8       is_cap;
+	u8       bnd_mask; // Shell mode: bit k = edge k->(k+1)%3 is a boundary/cut edge
 } fr_tri_t;
 
 typedef struct {
@@ -576,8 +577,9 @@ static void fr_mesh_push(fr_mesh_t *m, const fr_tri_t *t) {
 static fr_vtx_t fr_vtx_lerp(const fr_vtx_t *a, const fr_vtx_t *b, f32 t) {
 	fr_vtx_t r;
 	for (i32 k = 0; k < 3; k++) {
-		r.pos[k] = a->pos[k] + (b->pos[k] - a->pos[k]) * t;
-		r.nor[k] = a->nor[k] + (b->nor[k] - a->nor[k]) * t;
+		r.pos[k]  = a->pos[k] + (b->pos[k] - a->pos[k]) * t;
+		r.nor[k]  = a->nor[k] + (b->nor[k] - a->nor[k]) * t;
+		r.enor[k] = a->enor[k] + (b->enor[k] - a->enor[k]) * t;
 	}
 	f32 nl = sqrtf(r.nor[0] * r.nor[0] + r.nor[1] * r.nor[1] + r.nor[2] * r.nor[2]);
 	if (nl > 1e-6f) {
@@ -585,8 +587,15 @@ static fr_vtx_t fr_vtx_lerp(const fr_vtx_t *a, const fr_vtx_t *b, f32 t) {
 		r.nor[1] /= nl;
 		r.nor[2] /= nl;
 	}
+	f32 el = sqrtf(r.enor[0] * r.enor[0] + r.enor[1] * r.enor[1] + r.enor[2] * r.enor[2]);
+	if (el > 1e-6f) {
+		r.enor[0] /= el;
+		r.enor[1] /= el;
+		r.enor[2] /= el;
+	}
 	r.tex[0]   = a->tex[0] + (b->tex[0] - a->tex[0]) * t;
 	r.tex[1]   = a->tex[1] + (b->tex[1] - a->tex[1]) * t;
+	r.thick    = a->thick + (b->thick - a->thick) * t;
 	r.interior = 0;
 	return r;
 }
@@ -620,7 +629,7 @@ static void fr_emit_cap_tri(fr_mesh_t *dst, const f32 a[3], const f32 b[3], cons
 	if (area < 1e-9f) {
 		return;
 	}
-	fr_vtx_t va, vb, vc;
+	fr_vtx_t va = {0}, vb = {0}, vc = {0};
 	memcpy(va.pos, a, sizeof(f32) * 3);
 	memcpy(vb.pos, b, sizeof(f32) * 3);
 	memcpy(vc.pos, c, sizeof(f32) * 3);
@@ -636,7 +645,7 @@ static void fr_emit_cap_tri(fr_mesh_t *dst, const f32 a[3], const f32 b[3], cons
 	va.interior = vb.interior = vc.interior = 0;
 
 	if (min_sub_area > 0.0f && area > min_sub_area) {
-		fr_vtx_t vm;
+		fr_vtx_t vm = {0};
 		for (i32 k = 0; k < 3; k++) {
 			vm.pos[k] = (a[k] + b[k] + c[k]) / 3.0f;
 			vm.nor[k] = n[k];
@@ -644,7 +653,7 @@ static void fr_emit_cap_tri(fr_mesh_t *dst, const f32 a[3], const f32 b[3], cons
 		vm.tex[0]   = (va.tex[0] + vb.tex[0] + vc.tex[0]) / 3.0f;
 		vm.tex[1]   = (va.tex[1] + vb.tex[1] + vc.tex[1]) / 3.0f;
 		vm.interior = 1;
-		fr_tri_t t;
+		fr_tri_t t  = {0};
 		memcpy(t.cap_n, n, sizeof(f32) * 3);
 		t.cap_key = cap_key;
 		t.is_cap  = 1;
@@ -662,10 +671,10 @@ static void fr_emit_cap_tri(fr_mesh_t *dst, const f32 a[3], const f32 b[3], cons
 		fr_mesh_push(dst, &t);
 	}
 	else {
-		fr_tri_t t;
-		t.v[0] = va;
-		t.v[1] = vb;
-		t.v[2] = vc;
+		fr_tri_t t = {0};
+		t.v[0]     = va;
+		t.v[1]     = vb;
+		t.v[2]     = vc;
 		memcpy(t.cap_n, n, sizeof(f32) * 3);
 		t.cap_key = cap_key;
 		t.is_cap  = 1;
@@ -700,13 +709,14 @@ static void fr_triangulate_loop(fr_mesh_t *dst, f32 *pts3, f32 *pts2, i32 count,
 		cen[2] /= count;
 		if (min_sub_area > 0.0f && count <= 32) {
 			// Concentric inner ring + centroid: organic multi-faceted broken concrete (no single-peak star artifact!)
-			fr_vtx_t vc;
+			fr_vtx_t vc = {0};
 			memcpy(vc.pos, cen, sizeof(f32) * 3);
 			memcpy(vc.nor, n, sizeof(f32) * 3);
 			vc.tex[0]   = cen[0] * u[0] + cen[1] * u[1] + cen[2] * u[2];
 			vc.tex[1]   = cen[0] * v[0] + cen[1] * v[1] + cen[2] * v[2];
 			vc.interior = 1;
 			fr_vtx_t ring[32];
+			memset(ring, 0, sizeof(ring));
 			for (i32 i = 0; i < count; i++) {
 				f32 *a = pts3 + i * 3;
 				for (i32 k = 0; k < 3; k++) {
@@ -721,7 +731,7 @@ static void fr_triangulate_loop(fr_mesh_t *dst, f32 *pts3, f32 *pts2, i32 count,
 				i32      inext = (i + 1) % count;
 				f32     *a     = pts3 + i * 3;
 				f32     *b     = pts3 + inext * 3;
-				fr_vtx_t va, vb;
+				fr_vtx_t va = {0}, vb = {0};
 				memcpy(va.pos, a, sizeof(f32) * 3);
 				memcpy(vb.pos, b, sizeof(f32) * 3);
 				memcpy(va.nor, n, sizeof(f32) * 3);
@@ -731,7 +741,7 @@ static void fr_triangulate_loop(fr_mesh_t *dst, f32 *pts3, f32 *pts2, i32 count,
 				vb.tex[0]   = b[0] * u[0] + b[1] * u[1] + b[2] * u[2];
 				vb.tex[1]   = b[0] * v[0] + b[1] * v[1] + b[2] * v[2];
 				va.interior = vb.interior = 0;
-				fr_tri_t t;
+				fr_tri_t t                = {0};
 				memcpy(t.cap_n, n, sizeof(f32) * 3);
 				t.cap_key = cap_key;
 				t.is_cap  = 1;
@@ -1034,10 +1044,140 @@ static void fracture_clip_halfspace(fr_mesh_t *m, fr_mesh_t *tmp, const f32 n[3]
 	tmp->cap     = sc;
 }
 
+// Clip open shell mesh against half-space dot(n, q) <= d, marking new cut edges in bnd_mask
+static void fracture_clip_halfspace_shell(fr_mesh_t *m, fr_mesh_t *tmp, const f32 n[3], f32 d) {
+	if (m->count == 0) {
+		return;
+	}
+	f32 smin = 1e9f, smax = -1e9f;
+	for (i32 i = 0; i < m->count; i++) {
+		fr_tri_t *t = &m->data[i];
+		for (i32 k = 0; k < 3; k++) {
+			f32 s = t->v[k].pos[0] * n[0] + t->v[k].pos[1] * n[1] + t->v[k].pos[2] * n[2] - d;
+			if (s < smin) {
+				smin = s;
+			}
+			if (s > smax) {
+				smax = s;
+			}
+		}
+	}
+	if (smax < -1e-6f) {
+		return; // Strictly inside
+	}
+	if (smin >= -1e-6f) {
+		m->count = 0; // Fully outside
+		return;
+	}
+
+	tmp->count = 0;
+	for (i32 i = 0; i < m->count; i++) {
+		fr_tri_t *t = &m->data[i];
+		f32       sd[3];
+		bool      in[3];
+		i32       nin = 0;
+		for (i32 k = 0; k < 3; k++) {
+			sd[k] = t->v[k].pos[0] * n[0] + t->v[k].pos[1] * n[1] + t->v[k].pos[2] * n[2] - d;
+			in[k] = sd[k] <= 0.0f;
+			nin += in[k] ? 1 : 0;
+		}
+		if (nin == 0) {
+			continue;
+		}
+		if (nin == 3) {
+			fr_tri_t nt = *t;
+			for (i32 k = 0; k < 3; k++) {
+				i32 kn = (k + 1) % 3;
+				if (fabsf(sd[k]) <= 1e-6f && fabsf(sd[kn]) <= 1e-6f) {
+					nt.bnd_mask |= (u8)(1u << k);
+				}
+			}
+			fr_mesh_push(tmp, &nt);
+			continue;
+		}
+		if (nin == 1) {
+			i32 a   = in[0] ? 0 : in[1] ? 1 : 2;
+			i32 b   = (a + 1) % 3;
+			i32 c   = (a + 2) % 3;
+			f32 tab = sd[a] / (sd[a] - sd[b]);
+			f32 tac = sd[a] / (sd[a] - sd[c]);
+			if (tab <= 1e-6f || tac <= 1e-6f) {
+				continue;
+			}
+			fr_vtx_t vab  = fr_vtx_lerp(&t->v[a], &t->v[b], tab);
+			fr_vtx_t vac  = fr_vtx_lerp(&t->v[a], &t->v[c], tac);
+			u8       e_ab = (t->bnd_mask >> a) & 1u;
+			u8       e_ca = (t->bnd_mask >> c) & 1u;
+			fr_tri_t nt   = *t;
+			nt.v[0]       = t->v[a];
+			nt.v[1]       = vab;
+			nt.v[2]       = vac;
+			nt.bnd_mask   = (u8)((e_ab << 0) | (1u << 1) | (e_ca << 2));
+			fr_mesh_push(tmp, &nt);
+		}
+		else { // nin == 2
+			i32 c    = !in[0] ? 0 : !in[1] ? 1 : 2;
+			i32 a    = (c + 1) % 3;
+			i32 b    = (c + 2) % 3;
+			f32 tbc  = sd[b] / (sd[b] - sd[c]);
+			f32 tac  = sd[a] / (sd[a] - sd[c]);
+			u8  e_ab = (t->bnd_mask >> a) & 1u;
+			u8  e_bc = (t->bnd_mask >> b) & 1u;
+			u8  e_ca = (t->bnd_mask >> c) & 1u;
+			if (tbc <= 1e-6f && tac <= 1e-6f) {
+				continue;
+			}
+			if (tbc <= 1e-6f) {
+				fr_vtx_t vac = fr_vtx_lerp(&t->v[a], &t->v[c], tac);
+				fr_tri_t nt  = *t;
+				nt.v[0]      = t->v[a];
+				nt.v[1]      = t->v[b];
+				nt.v[2]      = vac;
+				nt.bnd_mask  = (u8)((e_ab << 0) | (1u << 1) | (e_ca << 2));
+				fr_mesh_push(tmp, &nt);
+			}
+			else if (tac <= 1e-6f) {
+				fr_vtx_t vbc = fr_vtx_lerp(&t->v[b], &t->v[c], tbc);
+				fr_tri_t nt  = *t;
+				nt.v[0]      = t->v[a];
+				nt.v[1]      = t->v[b];
+				nt.v[2]      = vbc;
+				nt.bnd_mask  = (u8)((e_ab << 0) | (e_bc << 1) | (1u << 2));
+				fr_mesh_push(tmp, &nt);
+			}
+			else {
+				fr_vtx_t vbc = fr_vtx_lerp(&t->v[b], &t->v[c], tbc);
+				fr_vtx_t vac = fr_vtx_lerp(&t->v[a], &t->v[c], tac);
+				fr_tri_t nt1 = *t, nt2 = *t;
+				nt1.v[0]     = t->v[a];
+				nt1.v[1]     = t->v[b];
+				nt1.v[2]     = vbc;
+				nt1.bnd_mask = (u8)((e_ab << 0) | (e_bc << 1));
+				nt2.v[0]     = t->v[a];
+				nt2.v[1]     = vbc;
+				nt2.v[2]     = vac;
+				nt2.bnd_mask = (u8)((1u << 1) | (e_ca << 2));
+				fr_mesh_push(tmp, &nt1);
+				fr_mesh_push(tmp, &nt2);
+			}
+		}
+	}
+
+	// Swap m and tmp
+	fr_tri_t *sd = m->data;
+	i32       sc = m->cap;
+	m->data      = tmp->data;
+	m->count     = tmp->count;
+	m->cap       = tmp->cap;
+	tmp->data    = sd;
+	tmp->count   = 0;
+	tmp->cap     = sc;
+}
+
 // Subdivide long triangles in a component mesh so jagged warped cracks have smooth resolution
 static void fracture_subdivide_long(fr_mesh_t *m, f32 max_edge, i32 max_tris) {
 	f32 max_e2 = max_edge * max_edge;
-	for (i32 pass = 0; pass < 4; pass++) {
+	for (i32 pass = 0; pass < 8; pass++) {
 		bool any = false;
 		i32  n   = m->count;
 		if (n >= max_tris) {
@@ -1068,14 +1208,19 @@ static void fracture_subdivide_long(fr_mesh_t *m, f32 max_edge, i32 max_tris) {
 			i32      b   = (a + 1) % 3;
 			i32      c   = (a + 2) % 3;
 			fr_vtx_t mid = fr_vtx_lerp(&t.v[a], &t.v[b], 0.5f);
+			u8       eab = (t.bnd_mask >> a) & 1u;
+			u8       ebc = (t.bnd_mask >> b) & 1u;
+			u8       eca = (t.bnd_mask >> c) & 1u;
 			fr_tri_t t1 = t, t2 = t;
-			t1.v[0]    = t.v[a];
-			t1.v[1]    = mid;
-			t1.v[2]    = t.v[c];
-			t2.v[0]    = mid;
-			t2.v[1]    = t.v[b];
-			t2.v[2]    = t.v[c];
-			m->data[i] = t1;
+			t1.v[0]     = t.v[a];
+			t1.v[1]     = mid;
+			t1.v[2]     = t.v[c];
+			t1.bnd_mask = (u8)((eab << 0) | (eca << 2));
+			t2.v[0]     = mid;
+			t2.v[1]     = t.v[b];
+			t2.v[2]     = t.v[c];
+			t2.bnd_mask = (u8)((eab << 0) | (ebc << 1));
+			m->data[i]  = t1;
 			fr_mesh_push(m, &t2);
 		}
 		if (!any) {
@@ -1184,6 +1329,196 @@ static int fr_weld_cmp(const void *pa, const void *pb) {
 		}
 	}
 	return 0;
+}
+
+typedef struct {
+	i32 a;
+	i32 b;
+} fr_pair_t;
+
+// Eliminate rest-state sphere overlaps between adjacent main chunks so chunks released with Blast = 0 do not pop outward
+static void fracture_resolve_rest_overlaps(mesh_fracture_t *fr) {
+	i32 np = fr->np_main;
+	if (np <= 1) {
+		return;
+	}
+	i32        pcap = math_max(np * 8, 64);
+	i32        pcnt = 0;
+	fr_pair_t *prs  = malloc(sizeof(fr_pair_t) * (size_t)pcap);
+	for (i32 a = 0; a < np; a++) {
+		f32 ax = fr->pc[a * 4], ay = fr->pc[a * 4 + 1], az = fr->pc[a * 4 + 2];
+		f32 ra = fr->rad[a];
+		for (i32 b = a + 1; b < np; b++) {
+			f32 dx = fr->pc[b * 4] - ax, dy = fr->pc[b * 4 + 1] - ay, dz = fr->pc[b * 4 + 2] - az;
+			f32 rr = ra + fr->rad[b] + 0.01f;
+			if (dx * dx + dy * dy + dz * dz <= rr * rr) {
+				if (pcnt >= pcap) {
+					pcap *= 2;
+					prs = realloc(prs, sizeof(fr_pair_t) * (size_t)pcap);
+				}
+				prs[pcnt++] = (fr_pair_t){a, b};
+			}
+		}
+	}
+	if (pcnt == 0) {
+		free(prs);
+		return;
+	}
+
+	f32 *orig_r = malloc(sizeof(f32) * (size_t)(np * FRACTURE_K));
+	for (i32 p = 0; p < np; p++) {
+		for (i32 i = 0; i < fr->sk[p]; i++) {
+			f32 *l                     = fr->lp + (p * FRACTURE_K + i) * 3;
+			orig_r[p * FRACTURE_K + i] = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+		}
+	}
+
+	// Phase 1: Nudge overlapping spheres inward away from neighbor chunks (clamped to orig_r)
+	for (i32 iter = 0; iter < 10; iter++) {
+		bool any = false;
+		for (i32 pi = 0; pi < pcnt; pi++) {
+			i32  a    = prs[pi].a;
+			i32  b    = prs[pi].b;
+			f32  rsum = fr->rp[a] + fr->rp[b] + 0.002f;
+			f32  r2   = rsum * rsum;
+			f32 *pca  = fr->pc + a * 4;
+			f32 *pcb  = fr->pc + b * 4;
+			i32  ska  = fr->sk[a];
+			i32  skb  = fr->sk[b];
+			for (i32 i = 0; i < ska; i++) {
+				f32 *la = fr->lp + (a * FRACTURE_K + i) * 3;
+				for (i32 j = 0; j < skb; j++) {
+					f32 *lb = fr->lp + (b * FRACTURE_K + j) * 3;
+					f32  ex = (pcb[0] + lb[0]) - (pca[0] + la[0]);
+					f32  ey = (pcb[1] + lb[1]) - (pca[1] + la[1]);
+					f32  ez = (pcb[2] + lb[2]) - (pca[2] + la[2]);
+					f32  d2 = ex * ex + ey * ey + ez * ez;
+					if (d2 >= r2) {
+						continue;
+					}
+					any   = true;
+					f32 d = sqrtf(d2);
+					f32 ux, uy, uz;
+					if (d > 1e-5f) {
+						ux = ex / d;
+						uy = ey / d;
+						uz = ez / d;
+					}
+					else {
+						ux     = pcb[0] - pca[0];
+						uy     = pcb[1] - pca[1];
+						uz     = pcb[2] - pca[2];
+						f32 ul = sqrtf(ux * ux + uy * uy + uz * uz);
+						if (ul > 1e-5f) {
+							ux /= ul;
+							uy /= ul;
+							uz /= ul;
+						}
+						else {
+							ux = 1.0f;
+							uy = 0.0f;
+							uz = 0.0f;
+						}
+					}
+					f32 push = 0.5f * (rsum - d);
+					la[0] -= ux * push;
+					la[1] -= uy * push;
+					la[2] -= uz * push;
+					lb[0] += ux * push;
+					lb[1] += uy * push;
+					lb[2] += uz * push;
+					f32 rla = sqrtf(la[0] * la[0] + la[1] * la[1] + la[2] * la[2]);
+					f32 mra = orig_r[a * FRACTURE_K + i];
+					if (rla > mra && rla > 1e-6f) {
+						f32 s = mra / rla;
+						la[0] *= s;
+						la[1] *= s;
+						la[2] *= s;
+					}
+					f32 rlb = sqrtf(lb[0] * lb[0] + lb[1] * lb[1] + lb[2] * lb[2]);
+					f32 mrb = orig_r[b * FRACTURE_K + j];
+					if (rlb > mrb && rlb > 1e-6f) {
+						f32 s = mrb / rlb;
+						lb[0] *= s;
+						lb[1] *= s;
+						lb[2] *= s;
+					}
+				}
+			}
+		}
+		if (!any) {
+			break;
+		}
+	}
+
+	// Phase 2: Eliminate any remaining rest-state overlap
+	for (i32 pi = 0; pi < pcnt; pi++) {
+		i32  a   = prs[pi].a;
+		i32  b   = prs[pi].b;
+		f32 *pca = fr->pc + a * 4;
+		f32 *pcb = fr->pc + b * 4;
+		for (i32 i = 0; i < fr->sk[a];) {
+			f32 *la      = fr->lp + (a * FRACTURE_K + i) * 3;
+			bool dropped = false;
+			for (i32 j = 0; j < fr->sk[b];) {
+				f32 *lb   = fr->lp + (b * FRACTURE_K + j) * 3;
+				f32  ex   = (pcb[0] + lb[0]) - (pca[0] + la[0]);
+				f32  ey   = (pcb[1] + lb[1]) - (pca[1] + la[1]);
+				f32  ez   = (pcb[2] + lb[2]) - (pca[2] + la[2]);
+				f32  d    = sqrtf(ex * ex + ey * ey + ez * ez);
+				f32  rsum = fr->rp[a] + fr->rp[b];
+				if (d < rsum) {
+					if (d < 0.35f * rsum && (fr->sk[a] > 1 || fr->sk[b] > 1)) {
+						if (fr->sk[a] >= fr->sk[b] && fr->sk[a] > 1) {
+							i32 last = --fr->sk[a];
+							if (i < last) {
+								memcpy(la, fr->lp + (a * FRACTURE_K + last) * 3, sizeof(f32) * 3);
+							}
+							dropped = true;
+							break;
+						}
+						else if (fr->sk[b] > 1) {
+							i32 last = --fr->sk[b];
+							if (j < last) {
+								memcpy(lb, fr->lp + (b * FRACTURE_K + last) * 3, sizeof(f32) * 3);
+							}
+							continue;
+						}
+					}
+					f32 ratio = fmaxf(d * 0.98f / fmaxf(rsum, 1e-6f), 0.1f);
+					fr->rp[a] = fmaxf(fr->rp[a] * ratio, 0.002f);
+					fr->rp[b] = fmaxf(fr->rp[b] * ratio, 0.002f);
+				}
+				j++;
+			}
+			if (!dropped) {
+				i++;
+			}
+		}
+	}
+
+	// Recompute bounding radii and rotational inertia after sphere adjustments
+	for (i32 p = 0; p < np; p++) {
+		f32 rmax  = fr->rp[p];
+		f32 r2sum = 0.0f;
+		i32 skp   = fr->sk[p];
+		for (i32 i = 0; i < skp; i++) {
+			f32 *l  = fr->lp + (p * FRACTURE_K + i) * 3;
+			f32  l2 = l[0] * l[0] + l[1] * l[1] + l[2] * l[2];
+			r2sum += l2;
+			rmax = fmaxf(rmax, sqrtf(l2) + fr->rp[p]);
+		}
+		for (i32 i = fr->gs[p]; i < fr->gs[p + 1]; i++) {
+			f32 *g = fr->lg + i * 3;
+			rmax   = fmaxf(rmax, sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]));
+		}
+		fr->rad[p] = rmax;
+		f32 mass   = 1.0f / fmaxf(fr->im[p], 1e-9f);
+		fr->ii[p]  = 1.0f / fmaxf(mass * (r2sum / fmaxf((f32)skp, 1.0f) + 0.4f * fr->rp[p] * fr->rp[p] + 0.05f * rmax * rmax), 1e-6f);
+	}
+
+	free(orig_r);
+	free(prs);
 }
 
 static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture_t *fr, i32 np_req) {
@@ -1402,11 +1737,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		}
 		comp_mesh.count = 0;
 		for (i32 j = t0; j < t1; j++) {
-			i32      t = comp_tris[j];
-			fr_tri_t tr;
-			tr.is_cap   = 0;
-			tr.cap_key  = 0;
-			tr.cap_n[0] = tr.cap_n[1] = tr.cap_n[2] = 0.0f;
+			i32      t  = comp_tris[j];
+			fr_tri_t tr = {0};
 			for (i32 k = 0; k < 3; k++) {
 				i32 v = ii[t * 3 + k];
 				memcpy(tr.v[k].pos, ip + v * 3, sizeof(f32) * 3);
@@ -1698,13 +2030,19 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		f32 com[3] = {chunk_c[p * 4], chunk_c[p * 4 + 1], chunk_c[p * 4 + 2]};
 		f32 vol    = fmaxf(chunk_c[p * 4 + 3], 1e-6f);
 		memcpy(fr->pc + p * 4, chunk_c + p * 4, sizeof(f32) * 4);
-		i32 vb     = fr->cv_start[p];
-		i32 ntc    = chunks[p].count;
-		i32 nvc    = ntc * 3;
-		f32 rmax   = 0.0f;
+		i32 vb        = fr->cv_start[p];
+		i32 ntc       = chunks[p].count;
+		i32 nvc       = ntc * 3;
+		f32 rmax      = 0.0f;
+		f32 surf_area = 0.0f;
 		f32 bmn[3] = {1e9f, 1e9f, 1e9f}, bmx[3] = {-1e9f, -1e9f, -1e9f};
 		for (i32 ti = 0; ti < ntc; ti++) {
 			fr_tri_t *tr = &chunks[p].data[ti];
+			f32      *pa = tr->v[0].pos, *pb = tr->v[1].pos, *pc = tr->v[2].pos;
+			f32       e1[3] = {pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]};
+			f32       e2[3] = {pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]};
+			f32       cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+			surf_area += 0.5f * sqrtf(cx * cx + cy * cy + cz * cz);
 			for (i32 k = 0; k < 3; k++) {
 				i32 vi               = vb + ti * 3 + k;
 				f32 lx               = tr->v[k].pos[0] - com[0];
@@ -1732,11 +2070,12 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 			}
 		}
 
-		// Collision spheres (FRACTURE_K_SOLID via farthest-point sampling, inset slightly toward center)
+		// Collision spheres (FRACTURE_K_SOLID via farthest-point sampling, sized to chunk volume/thickness)
 		f32 ex = bmx[0] - bmn[0], ey = bmx[1] - bmn[1], ez = bmx[2] - bmn[2];
 		f32 min_dim = fmaxf(fminf(ex, fminf(ey, ez)), 0.008f);
-		f32 sr      = fminf(fmaxf(cbrtf(vol / FRACTURE_K_SOLID) * 0.58f, min_dim * 0.35f), min_dim * 0.55f);
-		fr->rp[p]   = fmaxf(sr, 0.006f);
+		f32 thick_r = 1.5f * vol / fmaxf(surf_area, 1e-6f);
+		f32 sr      = fminf(cbrtf(vol / FRACTURE_K_SOLID) * 0.52f, fminf(min_dim * 0.45f, thick_r));
+		fr->rp[p]   = fmaxf(sr, 0.004f);
 		fr->sk[p]   = FRACTURE_K_SOLID;
 		f32 mass    = fmaxf(vol * FRACTURE_DENSITY, 0.05f);
 		fr->im[p]   = 1.0f / mass;
@@ -1798,6 +2137,8 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		free(md);
 		fr->ii[p] = 1.0f / fmaxf(mass * (r2sum / FRACTURE_K_SOLID + 0.4f * fr->rp[p] * fr->rp[p] + 0.05f * rmax * rmax), 1e-6f);
 	}
+	fr->gs[np_main] = ng;
+	fracture_resolve_rest_overlaps(fr);
 
 	// Build perimeter-biased multi-scale rubble/debris cascades along exterior crush seams & base pockets
 	if (np_debris > 0) {
@@ -1982,6 +2323,775 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 	return fr;
 }
 
+typedef struct {
+	i32 q[3];
+	i32 orig;
+} fr_qweld_t;
+
+static int fr_qweld_cmp(const void *pa, const void *pb) {
+	const fr_qweld_t *a = (const fr_qweld_t *)pa;
+	const fr_qweld_t *b = (const fr_qweld_t *)pb;
+	for (i32 k = 0; k < 3; k++) {
+		if (a->q[k] != b->q[k]) {
+			return a->q[k] < b->q[k] ? -1 : 1;
+		}
+	}
+	return 0;
+}
+
+typedef struct {
+	u64 key;
+	i32 tri;
+	u8  edge;
+} fr_edge_t;
+
+static int fr_edge_cmp(const void *pa, const void *pb) {
+	u64 a = ((const fr_edge_t *)pa)->key;
+	u64 b = ((const fr_edge_t *)pb)->key;
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+static mesh_fracture_t *mesh_fracture_create_shell(mesh_geo_t *in, mesh_fracture_t *fr, i32 np_req, f32 thick) {
+	i32  nv  = in->vertex_count;
+	i32  nt  = in->index_count / 3;
+	f32 *ip  = in->pos;
+	f32 *inn = in->nor;
+	f32 *it  = in->tex;
+	u32 *ii  = in->ind;
+
+	f32  hx   = fmaxf(fr->bmax[0] - fr->bmin[0], 0.001f);
+	f32  hy   = fmaxf(fr->bmax[1] - fr->bmin[1], 0.001f);
+	f32  hz   = fmaxf(fr->bmax[2] - fr->bmin[2], 0.0001f);
+	f32  mdim = fmaxf(hx, fmaxf(hy, hz));
+	f32  weps = fmaxf(mdim * 1e-4f, 1e-5f);
+	f32 *th   = fracture_thickness(in, thick);
+
+	// 1. Weld coincident positions to compute smooth extrusion normals, consistent thickness, and original open boundary edges
+	fr_qweld_t *wl = malloc(sizeof(fr_qweld_t) * (size_t)nv);
+	for (i32 i = 0; i < nv; i++) {
+		wl[i].q[0] = (i32)floorf(ip[i * 3] / weps + 0.5f);
+		wl[i].q[1] = (i32)floorf(ip[i * 3 + 1] / weps + 0.5f);
+		wl[i].q[2] = (i32)floorf(ip[i * 3 + 2] / weps + 0.5f);
+		wl[i].orig = i;
+	}
+	qsort(wl, (size_t)nv, sizeof(fr_qweld_t), fr_qweld_cmp);
+
+	i32 *vrep = malloc(sizeof(i32) * (size_t)nv);
+	f32 *enor = malloc(sizeof(f32) * (size_t)nv * 3);
+	f32 *wth  = malloc(sizeof(f32) * (size_t)nv);
+	i32  nrep = 0;
+	for (i32 i = 0; i < nv;) {
+		i32 j = i + 1;
+		while (j < nv && fr_qweld_cmp(&wl[i], &wl[j]) == 0) {
+			j++;
+		}
+		for (i32 a = i; a < j; a++) {
+			i32  va = wl[a].orig;
+			f32 *na = inn + va * 3;
+			f32  sx = 0.0f, sy = 0.0f, sz = 0.0f;
+			f32  mth = th[va];
+			for (i32 b = i; b < j; b++) {
+				i32  vb = wl[b].orig;
+				f32 *nb = inn + vb * 3;
+				if (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2] >= -0.25f) {
+					sx += nb[0];
+					sy += nb[1];
+					sz += nb[2];
+					if (th[vb] < mth) {
+						mth = th[vb];
+					}
+				}
+			}
+			f32 sl = sqrtf(sx * sx + sy * sy + sz * sz);
+			if (sl > 1e-5f) {
+				enor[va * 3]     = sx / sl;
+				enor[va * 3 + 1] = sy / sl;
+				enor[va * 3 + 2] = sz / sl;
+			}
+			else {
+				enor[va * 3]     = na[0];
+				enor[va * 3 + 1] = na[1];
+				enor[va * 3 + 2] = na[2];
+			}
+			wth[va]  = mth;
+			vrep[va] = nrep;
+		}
+		nrep++;
+		i = j;
+	}
+	free(wl);
+	free(th);
+
+	fr_edge_t *edges = malloc(sizeof(fr_edge_t) * (size_t)nt * 3);
+	for (i32 t = 0; t < nt; t++) {
+		for (i32 k = 0; k < 3; k++) {
+			i32 r0                = vrep[ii[t * 3 + k]];
+			i32 r1                = vrep[ii[t * 3 + (k + 1) % 3]];
+			u64 lo                = (u64)(r0 < r1 ? r0 : r1);
+			u64 hi                = (u64)(r0 < r1 ? r1 : r0);
+			edges[t * 3 + k].key  = (lo << 32) | hi;
+			edges[t * 3 + k].tri  = t;
+			edges[t * 3 + k].edge = (u8)k;
+		}
+	}
+	free(vrep);
+	qsort(edges, (size_t)nt * 3, sizeof(fr_edge_t), fr_edge_cmp);
+	u8 *orig_bnd = calloc((size_t)nt, sizeof(u8));
+	for (i32 i = 0; i < nt * 3;) {
+		i32 j = i + 1;
+		while (j < nt * 3 && edges[j].key == edges[i].key) {
+			j++;
+		}
+		if (j - i == 1) {
+			orig_bnd[edges[i].tri] |= (u8)(1u << edges[i].edge);
+		}
+		i = j;
+	}
+	free(edges);
+
+	// 2. Area-weighted blue-noise (Mitchell's best-candidate) Voronoi seed placement on surface
+	f32 *ta   = malloc(sizeof(f32) * (size_t)nt);
+	f32 *ca   = malloc(sizeof(f32) * (size_t)nt);
+	f32  area = 0.0f;
+	for (i32 t = 0; t < nt; t++) {
+		f32 *a     = ip + ii[t * 3] * 3;
+		f32 *b     = ip + ii[t * 3 + 1] * 3;
+		f32 *c     = ip + ii[t * 3 + 2] * 3;
+		f32  e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+		f32  e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+		f32  cx    = e1[1] * e2[2] - e1[2] * e2[1];
+		f32  cy    = e1[2] * e2[0] - e1[0] * e2[2];
+		f32  cz    = e1[0] * e2[1] - e1[1] * e2[0];
+		ta[t]      = sqrtf(cx * cx + cy * cy + cz * cz) * 0.5f;
+		area += ta[t];
+		ca[t] = area;
+	}
+	if (area < 1e-9f) {
+		free(enor);
+		free(wth);
+		free(orig_bnd);
+		free(ta);
+		free(ca);
+		return NULL;
+	}
+
+	i32  nseeds = np_req;
+	f32 *sd_w   = malloc(sizeof(f32) * (size_t)nseeds * 3);
+	i32  ncand  = nseeds <= 500 ? 8 : 4;
+	for (i32 p = 0; p < nseeds; p++) {
+		i32 tries      = p == 0 ? 1 : ncand;
+		f32 best_d2    = -1.0f;
+		f32 best_pt[3] = {0.0f, 0.0f, 0.0f};
+		for (i32 ci = 0; ci < tries; ci++) {
+			f32 key = (f32)(p * 13 + ci);
+			f32 r   = fracture_rnd(fr, key * 3.17f + 1.0f) * area;
+			i32 lo = 0, hi = nt - 1;
+			while (lo < hi) {
+				i32 mid = (lo + hi) / 2;
+				if (ca[mid] < r) {
+					lo = mid + 1;
+				}
+				else {
+					hi = mid;
+				}
+			}
+			f32 u = fracture_rnd(fr, key * 5.53f + 11.0f);
+			f32 w = fracture_rnd(fr, key * 2.47f + 12.0f);
+			if (u + w > 1.0f) {
+				u = 1.0f - u;
+				w = 1.0f - w;
+			}
+			f32 *a = ip + ii[lo * 3] * 3;
+			f32 *b = ip + ii[lo * 3 + 1] * 3;
+			f32 *c = ip + ii[lo * 3 + 2] * 3;
+			f32  pt[3];
+			for (i32 k = 0; k < 3; k++) {
+				pt[k] = a[k] + (b[k] - a[k]) * u + (c[k] - a[k]) * w;
+			}
+			f32 md2 = 1e30f;
+			for (i32 q = 0; q < p; q++) {
+				f32 dx = pt[0] - sd_w[q * 3];
+				f32 dy = pt[1] - sd_w[q * 3 + 1];
+				f32 dz = pt[2] - sd_w[q * 3 + 2];
+				f32 d2 = dx * dx + dy * dy + dz * dz;
+				if (d2 < md2) {
+					md2 = d2;
+				}
+			}
+			if (md2 > best_d2) {
+				best_d2    = md2;
+				best_pt[0] = pt[0];
+				best_pt[1] = pt[1];
+				best_pt[2] = pt[2];
+			}
+		}
+		memcpy(sd_w + p * 3, best_pt, sizeof(f32) * 3);
+	}
+	free(ta);
+	free(ca);
+
+	// 3. Invertible 3-octave 3D fracture warp (same crack quality as Solid mode)
+	f32             avg_cell = sqrtf(fmaxf(area, 1e-6f) / fmaxf((f32)nseeds, 1.0f));
+	fracture_warp_t warp;
+	warp.seed   = (i32)(fr->seed * 131.0f) + 7;
+	warp.active = fr->roughness > 0.005f;
+	f32 rgh     = fminf(fmaxf(fr->roughness, 0.0f), 1.0f);
+	warp.freq1  = 2.2f / fmaxf(avg_cell, 0.02f);
+	warp.amp1   = rgh * 0.135f * avg_cell;
+	warp.freq2  = 5.4f / fmaxf(avg_cell, 0.02f);
+	warp.amp2   = rgh * 0.042f * avg_cell;
+	warp.freq3  = 11.5f / fmaxf(avg_cell, 0.02f);
+	warp.amp3   = rgh * 0.014f * avg_cell;
+	f32 lip     = warp.freq1 * warp.amp1 + warp.freq2 * warp.amp2 + warp.freq3 * warp.amp3;
+	if (lip > 0.45f) {
+		f32 s = 0.45f / lip;
+		warp.amp1 *= s;
+		warp.amp2 *= s;
+		warp.amp3 *= s;
+	}
+
+	f32 *sd_q = malloc(sizeof(f32) * (size_t)nseeds * 3);
+	for (i32 p = 0; p < nseeds; p++) {
+		fracture_warp_fwd(&warp, sd_w + p * 3, sd_q + p * 3);
+	}
+
+	// Build base shell triangle mesh, subdivide long edges when rough warp is active, and warp to q-space
+	fr_mesh_t base_mesh = {0};
+	base_mesh.cap       = nt;
+	base_mesh.data      = malloc(sizeof(fr_tri_t) * (size_t)nt);
+	for (i32 t = 0; t < nt; t++) {
+		fr_tri_t tr = {0};
+		tr.bnd_mask = orig_bnd[t];
+		for (i32 k = 0; k < 3; k++) {
+			i32 v = (i32)ii[t * 3 + k];
+			memcpy(tr.v[k].pos, ip + v * 3, sizeof(f32) * 3);
+			memcpy(tr.v[k].nor, inn + v * 3, sizeof(f32) * 3);
+			memcpy(tr.v[k].enor, enor + v * 3, sizeof(f32) * 3);
+			memcpy(tr.v[k].tex, it + v * 2, sizeof(f32) * 2);
+			tr.v[k].thick = wth[v];
+		}
+		fr_mesh_push(&base_mesh, &tr);
+	}
+	free(enor);
+	free(wth);
+	free(orig_bnd);
+
+	if (warp.active) {
+		f32 max_edge = fmaxf(avg_cell * 0.35f, 1e-4f);
+		i32 max_tris = math_max(nt * 4, 24000);
+		fracture_subdivide_long(&base_mesh, max_edge, max_tris);
+	}
+
+	i32  bnt    = base_mesh.count;
+	f32 *btc    = malloc(sizeof(f32) * (size_t)bnt * 3);
+	f32 *btr    = malloc(sizeof(f32) * (size_t)bnt);
+	f32 *bd_min = malloc(sizeof(f32) * (size_t)bnt);
+	for (i32 t = 0; t < bnt; t++) {
+		fr_tri_t *tr = &base_mesh.data[t];
+		for (i32 k = 0; k < 3; k++) {
+			f32 q[3];
+			fracture_warp_fwd(&warp, tr->v[k].pos, q);
+			memcpy(tr->v[k].pos, q, sizeof(f32) * 3);
+		}
+		f32 cx         = (tr->v[0].pos[0] + tr->v[1].pos[0] + tr->v[2].pos[0]) / 3.0f;
+		f32 cy         = (tr->v[0].pos[1] + tr->v[1].pos[1] + tr->v[2].pos[1]) / 3.0f;
+		f32 cz         = (tr->v[0].pos[2] + tr->v[1].pos[2] + tr->v[2].pos[2]) / 3.0f;
+		btc[t * 3]     = cx;
+		btc[t * 3 + 1] = cy;
+		btc[t * 3 + 2] = cz;
+		f32 mr2        = 0.0f;
+		for (i32 k = 0; k < 3; k++) {
+			f32 dx = tr->v[k].pos[0] - cx, dy = tr->v[k].pos[1] - cy, dz = tr->v[k].pos[2] - cz;
+			f32 l2 = dx * dx + dy * dy + dz * dz;
+			if (l2 > mr2) {
+				mr2 = l2;
+			}
+		}
+		btr[t]  = sqrtf(mr2);
+		f32 bd2 = 1e30f;
+		for (i32 p = 0; p < nseeds; p++) {
+			f32 dx = cx - sd_q[p * 3], dy = cy - sd_q[p * 3 + 1], dz = cz - sd_q[p * 3 + 2];
+			f32 d2 = dx * dx + dy * dy + dz * dz;
+			if (d2 < bd2) {
+				bd2 = d2;
+			}
+		}
+		bd_min[t] = sqrtf(bd2);
+	}
+
+	// 4. Clip surface triangles cleanly to each Voronoi cell (open shell, no solid interior capping)
+	fr_mesh_t *chunks    = calloc((size_t)nseeds, sizeof(fr_mesh_t));
+	f32       *chunk_c   = malloc(sizeof(f32) * (size_t)nseeds * 4); // mid-surface centroid xyz, surface area
+	f32       *chunk_th  = malloc(sizeof(f32) * (size_t)nseeds);
+	i32        chunk_cnt = 0;
+	fr_nbr_t  *nbrs      = malloc(sizeof(fr_nbr_t) * (size_t)nseeds);
+	fr_mesh_t  work = {0}, scratch = {0};
+
+	for (i32 p = 0; p < nseeds; p++) {
+		f32 *sp    = sd_q + p * 3;
+		work.count = 0;
+		f32 rmax2  = 0.0f;
+		for (i32 t = 0; t < bnt; t++) {
+			f32 dx = btc[t * 3] - sp[0], dy = btc[t * 3 + 1] - sp[1], dz = btc[t * 3 + 2] - sp[2];
+			f32 lim = bd_min[t] + 2.0f * btr[t] + 1e-4f;
+			if (dx * dx + dy * dy + dz * dz <= lim * lim) {
+				fr_mesh_push(&work, &base_mesh.data[t]);
+				for (i32 k = 0; k < 3; k++) {
+					f32 *vp = base_mesh.data[t].v[k].pos;
+					f32  vx = vp[0] - sp[0], vy = vp[1] - sp[1], vz = vp[2] - sp[2];
+					f32  l2 = vx * vx + vy * vy + vz * vz;
+					if (l2 > rmax2) {
+						rmax2 = l2;
+					}
+				}
+			}
+		}
+		if (work.count == 0) {
+			continue;
+		}
+		i32 nn = 0;
+		for (i32 q = 0; q < nseeds; q++) {
+			if (q == p) {
+				continue;
+			}
+			f32 ex = sd_q[q * 3] - sp[0], ey = sd_q[q * 3 + 1] - sp[1], ez = sd_q[q * 3 + 2] - sp[2];
+			f32 d2 = ex * ex + ey * ey + ez * ez;
+			if (d2 > 1e-10f) {
+				nbrs[nn].idx = q;
+				nbrs[nn].d2  = d2;
+				nn++;
+			}
+		}
+		qsort(nbrs, (size_t)nn, sizeof(fr_nbr_t), fr_nbr_cmp);
+
+		f32 rmax = sqrtf(rmax2);
+		for (i32 ni = 0; ni < nn && work.count > 0; ni++) {
+			f32 dist = sqrtf(nbrs[ni].d2);
+			if (dist > 2.0f * rmax + 1e-4f) {
+				break;
+			}
+			i32  q      = nbrs[ni].idx;
+			f32 *sq     = sd_q + q * 3;
+			f32  n[3]   = {(sq[0] - sp[0]) / dist, (sq[1] - sp[1]) / dist, (sq[2] - sp[2]) / dist};
+			f32  mid[3] = {(sp[0] + sq[0]) * 0.5f, (sp[1] + sq[1]) * 0.5f, (sp[2] + sq[2]) * 0.5f};
+			f32  d      = n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2];
+			i32  prev_c = work.count;
+			fracture_clip_halfspace_shell(&work, &scratch, n, d);
+			if (work.count > 0 && work.count != prev_c) {
+				f32 nr2 = 0.0f;
+				for (i32 ti = 0; ti < work.count; ti++) {
+					for (i32 k = 0; k < 3; k++) {
+						f32 *vp = work.data[ti].v[k].pos;
+						f32  vx = vp[0] - sp[0], vy = vp[1] - sp[1], vz = vp[2] - sp[2];
+						f32  l2 = vx * vx + vy * vy + vz * vz;
+						if (l2 > nr2) {
+							nr2 = l2;
+						}
+					}
+				}
+				rmax = sqrtf(nr2);
+			}
+		}
+		if (work.count == 0) {
+			continue;
+		}
+
+		// Unwarp vertices back to world space and compute area-weighted mid-surface centroid
+		f32 aw     = 0.0f;
+		f32 th_sum = 0.0f;
+		f32 com[3] = {0.0f, 0.0f, 0.0f};
+		for (i32 ti = 0; ti < work.count; ti++) {
+			fr_tri_t *tr = &work.data[ti];
+			for (i32 k = 0; k < 3; k++) {
+				f32 wp[3];
+				fracture_warp_inv(&warp, tr->v[k].pos, wp);
+				memcpy(tr->v[k].pos, wp, sizeof(f32) * 3);
+			}
+			f32 *a     = tr->v[0].pos;
+			f32 *b     = tr->v[1].pos;
+			f32 *c     = tr->v[2].pos;
+			f32  e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+			f32  e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+			f32  cx    = e1[1] * e2[2] - e1[2] * e2[1];
+			f32  cy    = e1[2] * e2[0] - e1[0] * e2[2];
+			f32  cz    = e1[0] * e2[1] - e1[1] * e2[0];
+			f32  ar    = 0.5f * sqrtf(cx * cx + cy * cy + cz * cz);
+			if (ar < 1e-10f) {
+				continue;
+			}
+			f32 mpos[3] = {0.0f, 0.0f, 0.0f};
+			f32 mth     = (tr->v[0].thick + tr->v[1].thick + tr->v[2].thick) / 3.0f;
+			for (i32 k = 0; k < 3; k++) {
+				f32 ht = tr->v[k].thick * 0.5f;
+				mpos[0] += tr->v[k].pos[0] - tr->v[k].enor[0] * ht;
+				mpos[1] += tr->v[k].pos[1] - tr->v[k].enor[1] * ht;
+				mpos[2] += tr->v[k].pos[2] - tr->v[k].enor[2] * ht;
+			}
+			aw += ar;
+			th_sum += ar * mth;
+			com[0] += ar * (mpos[0] / 3.0f);
+			com[1] += ar * (mpos[1] / 3.0f);
+			com[2] += ar * (mpos[2] / 3.0f);
+		}
+		if (aw < 1e-8f) {
+			continue;
+		}
+		com[0] /= aw;
+		com[1] /= aw;
+		com[2] /= aw;
+
+		chunks[chunk_cnt].data  = malloc(sizeof(fr_tri_t) * (size_t)work.count);
+		chunks[chunk_cnt].count = work.count;
+		chunks[chunk_cnt].cap   = work.count;
+		memcpy(chunks[chunk_cnt].data, work.data, sizeof(fr_tri_t) * (size_t)work.count);
+		chunk_c[chunk_cnt * 4]     = com[0];
+		chunk_c[chunk_cnt * 4 + 1] = com[1];
+		chunk_c[chunk_cnt * 4 + 2] = com[2];
+		chunk_c[chunk_cnt * 4 + 3] = aw;
+		chunk_th[chunk_cnt]        = th_sum / aw;
+		chunk_cnt++;
+	}
+
+	free(base_mesh.data);
+	free(btc);
+	free(btr);
+	free(bd_min);
+	free(sd_w);
+	free(sd_q);
+	free(nbrs);
+	free(work.data);
+	free(scratch.data);
+
+	if (chunk_cnt == 0) {
+		free(chunks);
+		free(chunk_c);
+		free(chunk_th);
+		return NULL;
+	}
+
+	// 5. Extrude each clipped shell chunk into chunk-local geometry (outer + inner + boundary-only rim walls)
+	i32 np       = chunk_cnt;
+	fr->np_main  = np;
+	fr->np       = np;
+	fr->cv_start = calloc((size_t)(np + 1), sizeof(i32));
+	fr->ci_start = calloc((size_t)(np + 1), sizeof(i32));
+	for (i32 p = 0; p < np; p++) {
+		i32 ntc  = chunks[p].count;
+		i32 nbnd = 0;
+		for (i32 ti = 0; ti < ntc; ti++) {
+			u8 bm = chunks[p].data[ti].bnd_mask;
+			nbnd += ((bm >> 0) & 1u) + ((bm >> 1) & 1u) + ((bm >> 2) & 1u);
+		}
+		fr->cv_start[p + 1] = fr->cv_start[p] + ntc * 6 + nbnd * 4;
+		fr->ci_start[p + 1] = fr->ci_start[p] + ntc * 6 + nbnd * 6;
+	}
+
+	i32 tot_v = fr->cv_start[np];
+	i32 tot_i = fr->ci_start[np];
+	fr->cpos  = malloc(sizeof(f32) * (size_t)tot_v * 3);
+	fr->cnor  = malloc(sizeof(f32) * (size_t)tot_v * 3);
+	fr->ctex  = malloc(sizeof(f32) * (size_t)tot_v * 2);
+	fr->cind  = malloc(sizeof(u32) * (size_t)tot_i);
+	fr->pc    = calloc((size_t)np * 4, sizeof(f32));
+	fr->lp    = calloc((size_t)np * FRACTURE_K * 3, sizeof(f32));
+	fr->sk    = malloc((size_t)np);
+	fr->rp    = malloc(sizeof(f32) * (size_t)np);
+	fr->rad   = malloc(sizeof(f32) * (size_t)np);
+	fr->im    = malloc(sizeof(f32) * (size_t)np);
+	fr->ii    = malloc(sizeof(f32) * (size_t)np);
+	fr->gs    = calloc((size_t)(np + 1), sizeof(i32));
+	fr->lg    = malloc(sizeof(f32) * (size_t)(np * 24 + 1) * 3);
+
+	i32 ng = 0;
+	for (i32 p = 0; p < np; p++) {
+		f32 com[3] = {chunk_c[p * 4], chunk_c[p * 4 + 1], chunk_c[p * 4 + 2]};
+		f32 pa     = fmaxf(chunk_c[p * 4 + 3], 1e-6f);
+		f32 avg_th = chunk_th[p];
+		memcpy(fr->pc + p * 4, chunk_c + p * 4, sizeof(f32) * 4);
+
+		i32 vb   = fr->cv_start[p];
+		i32 ib   = fr->ci_start[p];
+		i32 lv   = 0;
+		i32 li   = 0;
+		i32 ntc  = chunks[p].count;
+		f32 rmax = 0.0f;
+
+		for (i32 ti = 0; ti < ntc; ti++) {
+			fr_tri_t *tr = &chunks[p].data[ti];
+			f32       op_v[3][3], ip_v[3][3];
+			for (i32 k = 0; k < 3; k++) {
+				const fr_vtx_t *v  = &tr->v[k];
+				f32             ox = v->pos[0] - com[0], oy = v->pos[1] - com[1], oz = v->pos[2] - com[2];
+				f32             ix = ox - v->enor[0] * v->thick, iy = oy - v->enor[1] * v->thick, iz = oz - v->enor[2] * v->thick;
+				op_v[k][0] = ox;
+				op_v[k][1] = oy;
+				op_v[k][2] = oz;
+				ip_v[k][0] = ix;
+				ip_v[k][1] = iy;
+				ip_v[k][2] = iz;
+				f32 d1     = sqrtf(ox * ox + oy * oy + oz * oz);
+				f32 d2     = sqrtf(ix * ix + iy * iy + iz * iz);
+				if (d1 > rmax) {
+					rmax = d1;
+				}
+				if (d2 > rmax) {
+					rmax = d2;
+				}
+				i32 go               = vb + lv + k;
+				i32 gi               = vb + lv + 3 + k;
+				fr->cpos[go * 3]     = ox;
+				fr->cpos[go * 3 + 1] = oy;
+				fr->cpos[go * 3 + 2] = oz;
+				fr->cnor[go * 3]     = v->nor[0];
+				fr->cnor[go * 3 + 1] = v->nor[1];
+				fr->cnor[go * 3 + 2] = v->nor[2];
+				fr->ctex[go * 2]     = v->tex[0];
+				fr->ctex[go * 2 + 1] = v->tex[1];
+
+				fr->cpos[gi * 3]     = ix;
+				fr->cpos[gi * 3 + 1] = iy;
+				fr->cpos[gi * 3 + 2] = iz;
+				fr->cnor[gi * 3]     = -v->nor[0];
+				fr->cnor[gi * 3 + 1] = -v->nor[1];
+				fr->cnor[gi * 3 + 2] = -v->nor[2];
+				fr->ctex[gi * 2]     = v->tex[0];
+				fr->ctex[gi * 2 + 1] = v->tex[1];
+			}
+			fr->cind[ib + li + 0] = (u32)(lv + 0);
+			fr->cind[ib + li + 1] = (u32)(lv + 1);
+			fr->cind[ib + li + 2] = (u32)(lv + 2);
+			fr->cind[ib + li + 3] = (u32)(lv + 3);
+			fr->cind[ib + li + 4] = (u32)(lv + 5);
+			fr->cind[ib + li + 5] = (u32)(lv + 4);
+			lv += 6;
+			li += 6;
+
+			// Emit side-wall quads ONLY along chunk boundary / Voronoi cut edges
+			for (i32 k = 0; k < 3; k++) {
+				if ((tr->bnd_mask & (1u << k)) == 0) {
+					continue;
+				}
+				i32             kn  = (k + 1) % 3;
+				const fr_vtx_t *va  = &tr->v[k];
+				const fr_vtx_t *vb2 = &tr->v[kn];
+				f32             e1x = ip_v[k][0] - op_v[k][0], e1y = ip_v[k][1] - op_v[k][1], e1z = ip_v[k][2] - op_v[k][2];
+				f32             e2x = op_v[kn][0] - op_v[k][0], e2y = op_v[kn][1] - op_v[k][1], e2z = op_v[kn][2] - op_v[k][2];
+				f32             nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+				f32             nl = sqrtf(nx * nx + ny * ny + nz * nz);
+				if (nl > 1e-9f) {
+					nx /= nl;
+					ny /= nl;
+					nz /= nl;
+				}
+				else {
+					nx = e2y * va->nor[2] - e2z * va->nor[1];
+					ny = e2z * va->nor[0] - e2x * va->nor[2];
+					nz = e2x * va->nor[1] - e2y * va->nor[0];
+					nl = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 1e-6f);
+					nx /= nl;
+					ny /= nl;
+					nz /= nl;
+				}
+				f32 eu = vb2->tex[0] - va->tex[0];
+				f32 ev = vb2->tex[1] - va->tex[1];
+				i32 gw = vb + lv;
+				memcpy(fr->cpos + (gw + 0) * 3, op_v[k], sizeof(f32) * 3);
+				memcpy(fr->cpos + (gw + 1) * 3, op_v[kn], sizeof(f32) * 3);
+				memcpy(fr->cpos + (gw + 2) * 3, ip_v[k], sizeof(f32) * 3);
+				memcpy(fr->cpos + (gw + 3) * 3, ip_v[kn], sizeof(f32) * 3);
+				fr->ctex[(gw + 0) * 2]     = va->tex[0];
+				fr->ctex[(gw + 0) * 2 + 1] = va->tex[1];
+				fr->ctex[(gw + 1) * 2]     = vb2->tex[0];
+				fr->ctex[(gw + 1) * 2 + 1] = vb2->tex[1];
+				fr->ctex[(gw + 2) * 2]     = va->tex[0] - ev * 0.5f;
+				fr->ctex[(gw + 2) * 2 + 1] = va->tex[1] + eu * 0.5f;
+				fr->ctex[(gw + 3) * 2]     = vb2->tex[0] - ev * 0.5f;
+				fr->ctex[(gw + 3) * 2 + 1] = vb2->tex[1] + eu * 0.5f;
+				for (i32 q = 0; q < 4; q++) {
+					fr->cnor[(gw + q) * 3]     = nx;
+					fr->cnor[(gw + q) * 3 + 1] = ny;
+					fr->cnor[(gw + q) * 3 + 2] = nz;
+				}
+				fr->cind[ib + li + 0] = (u32)(lv + 0);
+				fr->cind[ib + li + 1] = (u32)(lv + 2);
+				fr->cind[ib + li + 2] = (u32)(lv + 1);
+				fr->cind[ib + li + 3] = (u32)(lv + 1);
+				fr->cind[ib + li + 4] = (u32)(lv + 2);
+				fr->cind[ib + li + 5] = (u32)(lv + 3);
+				lv += 4;
+				li += 6;
+			}
+		}
+
+		// Ground points: up to 24 farthest-point-sampled extreme vertices of the chunk
+		i32  nvc = fr->cv_start[p + 1] - vb;
+		f32 *md  = malloc(sizeof(f32) * (size_t)math_max(nvc, 1));
+		for (i32 i = 0; i < nvc; i++) {
+			md[i] = 1e9f;
+		}
+		i32 pick   = 0;
+		f32 best_d = -1.0f;
+		for (i32 i = 0; i < nvc; i++) {
+			f32 *q = fr->cpos + (vb + i) * 3;
+			f32  d = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
+			if (d > best_d) {
+				best_d = d;
+				pick   = i;
+			}
+		}
+		fr->gs[p]  = ng;
+		i32 ng_max = nvc < 24 ? nvc : 24;
+		for (i32 s = 0; s < ng_max; s++) {
+			f32 *q             = fr->cpos + (vb + pick) * 3;
+			fr->lg[ng * 3]     = q[0] * fr->shrink;
+			fr->lg[ng * 3 + 1] = q[1] * fr->shrink;
+			fr->lg[ng * 3 + 2] = q[2] * fr->shrink;
+			ng++;
+			f32 farthest = -1.0f;
+			i32 npick    = pick;
+			for (i32 i = 0; i < nvc; i++) {
+				f32 *v2 = fr->cpos + (vb + i) * 3;
+				f32  dx = v2[0] - q[0], dy = v2[1] - q[1], dz = v2[2] - q[2];
+				f32  d2 = dx * dx + dy * dy + dz * dz;
+				if (d2 < md[i]) {
+					md[i] = d2;
+				}
+				if (md[i] > farthest) {
+					farthest = md[i];
+					npick    = i;
+				}
+			}
+			pick = npick;
+		}
+		free(md);
+
+		// Collision spheres: prefer interior (non-boundary) mid-surface centroids to stay away from seams
+		f32 sr    = fmaxf(fminf(0.22f * sqrtf(pa / FRACTURE_K), avg_cell * 0.12f), fmaxf(avg_th * 0.5f, 0.005f));
+		f32 mass  = fmaxf(pa * fmaxf(avg_th, 0.005f) * 500.0f, 0.05f);
+		fr->rp[p] = sr;
+		fr->im[p] = 1.0f / mass;
+
+		f32 *pool     = malloc(sizeof(f32) * (size_t)ntc * 3);
+		i32  pool_cnt = 0;
+		for (i32 pass = 0; pass < 2 && pool_cnt == 0; pass++) {
+			for (i32 ti = 0; ti < ntc; ti++) {
+				fr_tri_t *tr = &chunks[p].data[ti];
+				if (pass == 0 && tr->bnd_mask != 0) {
+					continue;
+				}
+				f32 mx = 0.0f, my = 0.0f, mz = 0.0f;
+				for (i32 k = 0; k < 3; k++) {
+					f32 ht = tr->v[k].thick * 0.5f;
+					mx += tr->v[k].pos[0] - tr->v[k].enor[0] * ht;
+					my += tr->v[k].pos[1] - tr->v[k].enor[1] * ht;
+					mz += tr->v[k].pos[2] - tr->v[k].enor[2] * ht;
+				}
+				pool[pool_cnt * 3]     = mx / 3.0f - com[0];
+				pool[pool_cnt * 3 + 1] = my / 3.0f - com[1];
+				pool[pool_cnt * 3 + 2] = mz / 3.0f - com[2];
+				pool_cnt++;
+			}
+			if (pass == 0 && pool_cnt < FRACTURE_K && ntc > pool_cnt) {
+				pool_cnt = 0; // Fall back to all triangles if too few strictly-interior triangles exist
+			}
+		}
+
+		i32 skp    = pool_cnt < FRACTURE_K ? pool_cnt : FRACTURE_K;
+		fr->sk[p]  = (u8)math_max(skp, 1);
+		f32 *pmd   = malloc(sizeof(f32) * (size_t)math_max(pool_cnt, 1));
+		i32  spik  = 0;
+		f32  bdist = 1e30f;
+		for (i32 i = 0; i < pool_cnt; i++) {
+			pmd[i] = 1e9f;
+			f32 *q = pool + i * 3;
+			f32  d = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
+			if (d < bdist) {
+				bdist = d;
+				spik  = i;
+			}
+		}
+		f32 r2sum = 0.0f;
+		for (i32 s = 0; s < skp; s++) {
+			f32 *q = pool + spik * 3;
+			f32 *l = fr->lp + (p * FRACTURE_K + s) * 3;
+			l[0]   = q[0];
+			l[1]   = q[1];
+			l[2]   = q[2];
+			f32 l2 = l[0] * l[0] + l[1] * l[1] + l[2] * l[2];
+			r2sum += l2;
+			rmax         = fmaxf(rmax, sqrtf(l2) + sr);
+			f32 farthest = -1.0f;
+			i32 npick    = spik;
+			for (i32 i = 0; i < pool_cnt; i++) {
+				f32 *v2 = pool + i * 3;
+				f32  dx = v2[0] - q[0], dy = v2[1] - q[1], dz = v2[2] - q[2];
+				f32  d2 = dx * dx + dy * dy + dz * dz;
+				if (d2 < pmd[i]) {
+					pmd[i] = d2;
+				}
+				if (pmd[i] > farthest) {
+					farthest = pmd[i];
+					npick    = i;
+				}
+			}
+			spik = npick;
+		}
+		free(pool);
+		free(pmd);
+		fr->rad[p] = fmaxf(rmax, sr);
+		fr->ii[p]  = 1.0f / fmaxf(mass * (r2sum / fmaxf((f32)fr->sk[p], 1.0f) + 0.4f * sr * sr + 0.05f * rmax * rmax), 1e-6f);
+	}
+	fr->gs[np] = ng;
+	fracture_resolve_rest_overlaps(fr);
+
+	for (i32 p = 0; p < np; p++) {
+		free(chunks[p].data);
+	}
+	free(chunks);
+	free(chunk_c);
+	free(chunk_th);
+
+	// 6. Initialize state and release schedule (supporting Bottom Up, Top Down, Radial + Shift/Direction)
+	fr->st  = calloc((size_t)np * FRACTURE_BS, sizeof(f32));
+	fr->t0  = malloc(sizeof(f32) * (size_t)np);
+	f32 sh  = fmaxf(fr->shift, 0.0f);
+	f32 s01 = fminf(sh, 1.0f);
+	if (sh > 0.0f) {
+		f32 rad        = fr->dir * (3.14159265f / 180.0f);
+		fr->lean_ax[0] = -sinf(rad);
+		fr->lean_ax[1] = cosf(rad);
+	}
+	f32 asym_x = -fr->lean_ax[1];
+	f32 asym_y = fr->lean_ax[0];
+	f32 max_r  = fmaxf(sqrtf(hx * hx + hy * hy) * 0.5f, 0.01f);
+	for (i32 p = 0; p < np; p++) {
+		f32 *s = fr->st + p * FRACTURE_BS;
+		s[0]   = fr->pc[p * 4];
+		s[1]   = fr->pc[p * 4 + 1];
+		s[2]   = fr->pc[p * 4 + 2];
+		s[6]   = 1.0f;
+		f32 zn = fminf(fmaxf((fr->pc[p * 4 + 2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
+		f32 ox = fr->pc[p * 4] - fr->mcx, oy = fr->pc[p * 4 + 1] - fr->mcy;
+		f32 ol  = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
+		f32 lat = fminf(fmaxf(0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r), 0.0f), 1.0f);
+		if (fr->collapse == FRACTURE_COLLAPSE_RADIAL) {
+			f32 rn    = fminf(ol / max_r, 1.0f);
+			f32 wr    = 0.75f - 0.30f * s01;
+			f32 wlat  = 0.35f * s01;
+			f32 wrnd  = 0.25f - 0.05f * s01;
+			fr->t0[p] = fr->start + fr->spread * (wr * rn + wlat * lat + wrnd * fracture_rnd(fr, p * 5.31f + 2.0f));
+		}
+		else {
+			f32 wz    = 0.65f - 0.25f * s01;
+			f32 wlat  = 0.35f * s01;
+			f32 wrnd  = 0.35f - 0.10f * s01;
+			fr->t0[p] = fr->start + fr->spread * (wrnd * fracture_rnd(fr, p * 5.31f + 2.0f) +
+			                                      wz * (fr->collapse == FRACTURE_COLLAPSE_BOTTOM ? zn : (1.0f - zn)) + wlat * lat);
+		}
+	}
+	return fr;
+}
+
 static void fracture_gpu_init(mesh_fracture_t *fr);
 
 // NULL when there are no chunks
@@ -2044,242 +3154,10 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 		}
 	}
 	else {
-		// Shell mode (backward compatible with open/thin meshes)
-		fr->np      = np;
-		fr->np_main = np;
-		fr->th      = fracture_thickness(in, thick);
-		fr->pid     = malloc(sizeof(i32) * nt);
-		f32  shrink = fr->shrink;
-		f32 *inn    = in->nor;
-		u32 *ii     = in->ind;
-		f32  hz     = fmaxf(bmax[2] - bmin[2], 0.0001f);
-
-		f32 *ta   = malloc(sizeof(f32) * nt);
-		f32 *ca   = malloc(sizeof(f32) * nt);
-		f32  area = 0.0f;
-		for (i32 t = 0; t < nt; t++) {
-			f32 *a     = ip + ii[t * 3] * 3;
-			f32 *b     = ip + ii[t * 3 + 1] * 3;
-			f32 *c     = ip + ii[t * 3 + 2] * 3;
-			f32  e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-			f32  e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
-			f32  cx    = e1[1] * e2[2] - e1[2] * e2[1];
-			f32  cy    = e1[2] * e2[0] - e1[0] * e2[2];
-			f32  cz    = e1[0] * e2[1] - e1[1] * e2[0];
-			ta[t]      = sqrtf(cx * cx + cy * cy + cz * cz) * 0.5f;
-			area += ta[t];
-			ca[t] = area;
+		if (mesh_fracture_create_shell(in, fr, np, thick) == NULL) {
+			free(fr);
+			return NULL;
 		}
-		f32 *sd = malloc(sizeof(f32) * np * 3);
-		for (i32 p = 0; p < np; p++) {
-			f32 r  = fracture_rnd(fr, p * 3.17f + 1.0f) * area;
-			i32 lo = 0, hi = nt - 1;
-			while (lo < hi) {
-				i32 mid = (lo + hi) / 2;
-				if (ca[mid] < r) {
-					lo = mid + 1;
-				}
-				else {
-					hi = mid;
-				}
-			}
-			f32 u = fracture_rnd(fr, p * 5.53f + 11.0f);
-			f32 w = fracture_rnd(fr, p * 2.47f + 12.0f);
-			if (u + w > 1.0f) {
-				u = 1.0f - u;
-				w = 1.0f - w;
-			}
-			f32 *a = ip + ii[lo * 3] * 3;
-			f32 *b = ip + ii[lo * 3 + 1] * 3;
-			f32 *c = ip + ii[lo * 3 + 2] * 3;
-			for (i32 k = 0; k < 3; k++) {
-				sd[p * 3 + k] = a[k] + (b[k] - a[k]) * u + (c[k] - a[k]) * w;
-			}
-		}
-
-		i32 *pid = fr->pid;
-		f32 *tc  = malloc(sizeof(f32) * nt * 3);
-		fr->pc   = calloc(np * 4, sizeof(f32));
-		for (i32 t = 0; t < nt; t++) {
-			f32 *a        = ip + ii[t * 3] * 3;
-			f32 *b        = ip + ii[t * 3 + 1] * 3;
-			f32 *c        = ip + ii[t * 3 + 2] * 3;
-			f32  x        = (a[0] + b[0] + c[0]) / 3.0f;
-			f32  y        = (a[1] + b[1] + c[1]) / 3.0f;
-			f32  z        = (a[2] + b[2] + c[2]) / 3.0f;
-			tc[t * 3]     = x;
-			tc[t * 3 + 1] = y;
-			tc[t * 3 + 2] = z;
-			i32 best      = 0;
-			f32 bd        = 1e9f;
-			for (i32 p = 0; p < np; p++) {
-				f32 dx = x - sd[p * 3], dy = y - sd[p * 3 + 1], dz = z - sd[p * 3 + 2];
-				f32 d = dx * dx + dy * dy + dz * dz;
-				if (d < bd) {
-					bd   = d;
-					best = p;
-				}
-			}
-			pid[t] = best;
-			f32 w  = ta[t] + 1e-9f;
-			fr->pc[best * 4] += x * w;
-			fr->pc[best * 4 + 1] += y * w;
-			fr->pc[best * 4 + 2] += z * w;
-			fr->pc[best * 4 + 3] += w;
-		}
-		f32 *pc = fr->pc;
-		for (i32 p = 0; p < np; p++) {
-			f32 n = fmaxf(pc[p * 4 + 3], 1e-9f);
-			pc[p * 4] /= n;
-			pc[p * 4 + 1] /= n;
-			pc[p * 4 + 2] /= n;
-		}
-
-		i32 *cs = calloc(np + 1, sizeof(i32));
-		i32 *cl = malloc(sizeof(i32) * nt);
-		for (i32 t = 0; t < nt; t++) {
-			cs[pid[t] + 1] += 1;
-		}
-		for (i32 p = 0; p < np; p++) {
-			cs[p + 1] += cs[p];
-		}
-		i32 *cf = calloc(np, sizeof(i32));
-		for (i32 t = 0; t < nt; t++) {
-			i32 p             = pid[t];
-			cl[cs[p] + cf[p]] = t;
-			cf[p] += 1;
-		}
-
-		fr->gs     = calloc(np + 1, sizeof(i32));
-		fr->lg     = malloc(sizeof(f32) * nt * 3 * 2 * 3);
-		i32 *stamp = malloc(sizeof(i32) * (nv + 1));
-		for (i32 i = 0; i < nv; i++) {
-			stamp[i] = -1;
-		}
-		i32 ng = 0;
-		for (i32 p = 0; p < np; p++) {
-			fr->gs[p] = ng;
-			for (i32 j = cs[p]; j < cs[p + 1]; j++) {
-				for (i32 k = 0; k < 3; k++) {
-					i32 v = ii[cl[j] * 3 + k];
-					if (stamp[v] == p) {
-						continue;
-					}
-					stamp[v] = p;
-					for (i32 f = 0; f < 2; f++) {
-						f32 o = fr->th[v] * f;
-						for (i32 a = 0; a < 3; a++) {
-							fr->lg[ng * 3 + a] = (ip[v * 3 + a] - inn[v * 3 + a] * o - pc[p * 4 + a]) * shrink;
-						}
-						ng++;
-					}
-				}
-			}
-		}
-		fr->gs[np] = ng;
-
-		fr->lp  = malloc(sizeof(f32) * np * FRACTURE_K * 3);
-		fr->sk  = malloc(np);
-		fr->rp  = malloc(sizeof(f32) * np);
-		fr->rad = malloc(sizeof(f32) * np);
-		fr->im  = malloc(sizeof(f32) * np);
-		fr->ii  = malloc(sizeof(f32) * np);
-		f32 *md = malloc(sizeof(f32) * nt);
-		for (i32 p = 0; p < np; p++) {
-			fr->sk[p] = FRACTURE_K;
-			i32 c0 = cs[p], c1 = cs[p + 1];
-			f32 pa     = fmaxf(pc[p * 4 + 3], 1e-6f);
-			fr->rp[p]  = fmaxf(0.6f * sqrtf(pa / FRACTURE_K), thick * 0.5f);
-			fr->im[p]  = 1.0f / (pa * thick * 500.0f);
-			fr->rad[p] = 0.0f;
-			if (c1 == c0) {
-				memset(fr->lp + p * FRACTURE_K * 3, 0, sizeof(f32) * FRACTURE_K * 3);
-				fr->ii[p]  = fr->im[p];
-				fr->rad[p] = fr->rp[p];
-				continue;
-			}
-			for (i32 j = c0; j < c1; j++) {
-				md[cl[j]] = 1e9f;
-			}
-			i32 pick = cl[c0];
-			f32 r2   = 0.0f;
-			for (i32 i = 0; i < FRACTURE_K; i++) {
-				f32  x = tc[pick * 3], y = tc[pick * 3 + 1], z = tc[pick * 3 + 2];
-				f32 *na = inn + ii[pick * 3] * 3;
-				f32 *nb = inn + ii[pick * 3 + 1] * 3;
-				f32 *nc = inn + ii[pick * 3 + 2] * 3;
-				f32  nx = na[0] + nb[0] + nc[0];
-				f32  ny = na[1] + nb[1] + nc[1];
-				f32  nz = na[2] + nb[2] + nc[2];
-				f32  nl = fmaxf(sqrtf(nx * nx + ny * ny + nz * nz), 1e-6f);
-				f32  ht = (fr->th[ii[pick * 3]] + fr->th[ii[pick * 3 + 1]] + fr->th[ii[pick * 3 + 2]]) / 6.0f;
-				nx /= nl;
-				ny /= nl;
-				nz /= nl;
-				f32 *l = fr->lp + (p * FRACTURE_K + i) * 3;
-				l[0]   = x - nx * ht - pc[p * 4];
-				l[1]   = y - ny * ht - pc[p * 4 + 1];
-				l[2]   = z - nz * ht - pc[p * 4 + 2];
-				f32 ll = l[0] * l[0] + l[1] * l[1] + l[2] * l[2];
-				r2 += ll;
-				fr->rad[p]   = fmaxf(fr->rad[p], sqrtf(ll) + fmaxf(fr->rp[p], thick * 0.5f));
-				f32 farthest = -1.0f;
-				for (i32 j = c0; j < c1; j++) {
-					i32 t  = cl[j];
-					f32 dx = tc[t * 3] - x, dy = tc[t * 3 + 1] - y, dz = tc[t * 3 + 2] - z;
-					md[t] = fminf(md[t], dx * dx + dy * dy + dz * dz);
-					if (md[t] > farthest) {
-						farthest = md[t];
-						pick     = t;
-					}
-				}
-			}
-			for (i32 i = fr->gs[p]; i < fr->gs[p + 1]; i++) {
-				f32 *g     = fr->lg + i * 3;
-				fr->rad[p] = fmaxf(fr->rad[p], sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]));
-			}
-			fr->ii[p] = 1.0f / fmaxf((1.0f / fr->im[p]) * (r2 / FRACTURE_K + 0.4f * fr->rp[p] * fr->rp[p]), 1e-9f);
-		}
-
-		fr->st  = calloc(np * FRACTURE_BS, sizeof(f32));
-		fr->t0  = malloc(sizeof(f32) * np);
-		f32 sh  = fmaxf(fr->shift, 0.0f);
-		f32 s01 = fminf(sh, 1.0f);
-		if (sh > 0.0f) {
-			f32 rad        = fr->dir * (3.14159265f / 180.0f);
-			fr->lean_ax[0] = -sinf(rad);
-			fr->lean_ax[1] = cosf(rad);
-		}
-		f32 asym_x = -fr->lean_ax[1];
-		f32 asym_y = fr->lean_ax[0];
-		f32 hx     = fmaxf(bmax[0] - bmin[0], 0.001f);
-		f32 hy     = fmaxf(bmax[1] - bmin[1], 0.001f);
-		f32 max_r  = fmaxf(sqrtf(hx * hx + hy * hy) * 0.5f, 0.01f);
-		for (i32 p = 0; p < np; p++) {
-			f32 *s = fr->st + p * FRACTURE_BS;
-			s[0]   = pc[p * 4];
-			s[1]   = pc[p * 4 + 1];
-			s[2]   = pc[p * 4 + 2];
-			s[6]   = 1.0f;
-			f32 zn = (pc[p * 4 + 2] - bmin[2]) / hz;
-			f32 ox = pc[p * 4] - fr->mcx, oy = pc[p * 4 + 1] - fr->mcy;
-			f32 lat  = fminf(fmaxf(0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r), 0.0f), 1.0f);
-			f32 wz   = 0.65f - 0.25f * s01;
-			f32 wlat = 0.35f * s01;
-			f32 wrnd = 0.35f - 0.10f * s01;
-			fr->t0[p] =
-			    start + spread * (wrnd * fracture_rnd(fr, p * 5.31f + 2.0f) + wz * (collapse == FRACTURE_COLLAPSE_BOTTOM ? zn : (1.0f - zn)) + wlat * lat);
-		}
-
-		free(ta);
-		free(ca);
-		free(sd);
-		free(tc);
-		free(cs);
-		free(cl);
-		free(cf);
-		free(stamp);
-		free(md);
 	}
 
 	fracture_gpu_init(fr);
@@ -2729,8 +3607,8 @@ mesh_geo_t *mesh_fracture_node_eval(ui_node_t *node) {
 
 	mat4_t m = o->base->transform->world;
 
-	// Fast solid-mode mesh assembly from pre-built watertight chunks + spawned debris
-	if (fr->mode == FRACTURE_MODE_SOLID && fr->cpos != NULL) {
+	// Fast mesh assembly from pre-built chunks (both Solid and Shell modes)
+	if (fr->cpos != NULL) {
 		i32 *v_off = malloc(sizeof(i32) * (size_t)np);
 		i32 *i_off = malloc(sizeof(i32) * (size_t)np);
 		i32  tot_v = 0, tot_i = 0;
@@ -2916,7 +3794,7 @@ i32 mesh_fracture_chunk_count(mesh_fracture_t *fr) {
 }
 
 bool mesh_fracture_is_solid(mesh_fracture_t *fr) {
-	return fr != NULL && fr->mode == FRACTURE_MODE_SOLID && fr->cpos != NULL;
+	return fr != NULL && fr->cpos != NULL;
 }
 
 bool mesh_fracture_any_released(mesh_fracture_t *fr, const f32 *frm) {
