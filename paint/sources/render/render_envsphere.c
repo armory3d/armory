@@ -132,10 +132,12 @@ void render_envsphere() {
 	cam->p                 = mat4_ortho(-8 * ratio, 8 * ratio, -8, 8, -2, 2);
 
 	// Bottom-right corner
-	f32 sphere_y       = -7.0;
-	f32 sphere_x_right = 7.4 * ratio;
-	f32 sphere_x_left  = (7.4 - 1.1) * ratio;
 	f32 sphere_scale   = 1.6;
+	f32 sphere_radius  = sphere_scale * 0.5;
+	f32 sphere_margin  = 0.2;
+	f32 sphere_y       = -8.0 + sphere_radius + sphere_margin;
+	f32 sphere_x_right = 8.0 * ratio - sphere_radius - sphere_margin;
+	f32 sphere_x_left  = sphere_x_right - sphere_scale - sphere_margin;
 
 	render_envsphere_metallic->base->parent           = cam->base;
 	render_envsphere_metallic->base->transform->loc   = (vec4_t){sphere_x_right, sphere_y, -1, 1.0};
