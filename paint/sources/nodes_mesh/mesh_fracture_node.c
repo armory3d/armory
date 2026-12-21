@@ -15,6 +15,7 @@
 #define FRACTURE_COLLAPSE_BOTTOM 0
 #define FRACTURE_COLLAPSE_TOP    1
 #define FRACTURE_COLLAPSE_RADIAL 2
+#define FRACTURE_COLLAPSE_IMPACT 3
 
 typedef struct mesh_fracture {
 	i32  np;      // Total bodies (np_main + np_debris)
@@ -65,6 +66,11 @@ typedef struct mesh_fracture {
 	i32 *dparent;   // For debris chunks (>= np_main): parent main chunk index
 	f32 *doff;      // For debris chunks: offset from parent center in parent space
 	f32 *crack_dir; // Per-chunk deterministic pre-crack sag/tilt vector (np_main * 6)
+
+	// Impact state (for Collapse = Impact or moving-collider breakoff)
+	bool has_impact;
+	f32  imp_pos[3];
+	f32  imp_vel[3];
 
 	// GPU compute physics state (base/shaders/compute/gpu_fracture.shader)
 	void *gpu_buf;
@@ -259,6 +265,53 @@ static void fracture_release(mesh_fracture_t *fr, i32 p) {
 	f32 ol = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
 	f32 hz = fmaxf(fr->bmax[2] - fr->bmin[2], 0.01f);
 	f32 zn = fminf(fmaxf((s[2] - fr->bmin[2]) / hz, 0.0f), 1.0f);
+	if (fr->has_impact && fr->collapse == FRACTURE_COLLAPSE_IMPACT) {
+		f32 dx     = s[0] - fr->imp_pos[0];
+		f32 dy     = s[1] - fr->imp_pos[1];
+		f32 dz     = s[2] - fr->imp_pos[2];
+		f32 dist   = sqrtf(dx * dx + dy * dy + dz * dz);
+		f32 hx_sz  = fr->bmax[0] - fr->bmin[0];
+		f32 hy_sz  = fr->bmax[1] - fr->bmin[1];
+		f32 obj_sz = fmaxf(fmaxf(hx_sz, hy_sz), fmaxf(hz, 0.1f));
+		f32 prox   = 1.0f / (1.0f + (dist / obj_sz) * 2.2f);
+		f32 spd    = sqrtf(fr->imp_vel[0] * fr->imp_vel[0] + fr->imp_vel[1] * fr->imp_vel[1] + fr->imp_vel[2] * fr->imp_vel[2]);
+		f32 ivx    = spd > 0.001f ? fr->imp_vel[0] / spd : ox / ol;
+		f32 ivy    = spd > 0.001f ? fr->imp_vel[1] / spd : oy / ol;
+		f32 ivz    = spd > 0.001f ? fr->imp_vel[2] / spd : 0.0f;
+		f32 rx     = dist > 0.01f ? dx / dist : ox / ol;
+		f32 ry     = dist > 0.01f ? dy / dist : oy / ol;
+		f32 rz     = dist > 0.01f ? dz / dist : 0.3f;
+		f32 r_dot  = rx * ivx + ry * ivy + rz * ivz;
+		if (r_dot < 0.0f) {
+			rx -= ivx * r_dot * 0.85f;
+			ry -= ivy * r_dot * 0.85f;
+			rz -= ivz * r_dot * 0.85f;
+		}
+		f32 hf   = zn < 0.14f ? (0.20f + 0.80f * (zn / 0.14f)) : 1.0f;
+		f32 cspd = fminf(spd, 14.0f);
+		f32 fwd  = cspd * (0.10f + 0.45f * prox) * hf;
+		f32 out  = (fr->blast * (0.30f + 0.80f * prox) + cspd * 0.14f * prox) * hf;
+		if (is_debris) {
+			out *= 1.15f;
+		}
+		f32 jamp = (0.18f + 0.35f * fr->blast) * hf;
+		s[7]     = ivx * fwd + rx * out + (fracture_rnd(fr, p * 2.13f + 4.0f) - 0.5f) * jamp;
+		s[8]     = ivy * fwd + ry * out + (fracture_rnd(fr, p * 4.71f + 5.0f) - 0.5f) * jamp;
+		s[9]     = ivz * fwd + rz * out + (0.18f + 0.40f * prox) * fmaxf(fr->blast, 0.5f) * hf + (fracture_rnd(fr, p * 9.13f + 6.0f) - 0.5f) * jamp * 0.6f;
+
+		f32 sp = (fr->spin + cspd * 0.35f * prox) * (0.6f + 1.6f * fracture_rnd(fr, p * 3.3f + 10.0f)) * hf;
+		if (is_debris) {
+			sp *= 2.0f;
+		}
+		f32 cx = dy * ivz - dz * ivy;
+		f32 cy = dz * ivx - dx * ivz;
+		f32 cz = dx * ivy - dy * ivx;
+		f32 cl = fmaxf(sqrtf(cx * cx + cy * cy + cz * cz), 0.01f);
+		s[10]  = (cx / cl) * sp * 0.6f + (fracture_rnd(fr, p * 6.1f + 7.0f) - 0.5f) * sp;
+		s[11]  = (cy / cl) * sp * 0.6f + (fracture_rnd(fr, p * 8.3f + 8.0f) - 0.5f) * sp;
+		s[12]  = (cz / cl) * sp * 0.6f + (fracture_rnd(fr, p * 1.9f + 9.0f) - 0.5f) * sp;
+		return;
+	}
 	f32 bs = fr->blast * (0.35f + 0.75f * fracture_rnd(fr, p * 7.77f + 3.0f));
 	if (is_debris) {
 		bs = fr->blast * (0.28f + 0.95f * fracture_rnd(fr, p * 3.71f + 1.0f));
@@ -388,7 +441,185 @@ static void fracture_update_kinematic_upper(mesh_fracture_t *fr, i32 frame, f32 
 	}
 }
 
-// External forces (force fields, fluid grid soak, ocean buoyancy/drag) & moving-collider breakoff before GPU step
+static void fracture_qrot_inv(const f32 *q, f32 vx, f32 vy, f32 vz, f32 *o) {
+	f32 iq[4] = {-q[0], -q[1], -q[2], q[3]};
+	fracture_qrot(iq, vx, vy, vz, o);
+}
+
+static bool fracture_sphere_hits_rb(const f32 *r, const f32 bpos[3], const f32 sp[3], f32 sr) {
+	f32 btype = r[3];
+	f32 hx = r[4], hy = r[5], hz = r[6];
+	f32 dx = sp[0] - bpos[0], dy = sp[1] - bpos[1], dz = sp[2] - bpos[2];
+	if (btype < 0.5f) {
+		f32 rr = hx + sr;
+		return dx * dx + dy * dy + dz * dz <= rr * rr;
+	}
+	f32 rr = sqrtf(hx * hx + hy * hy + hz * hz) + sr;
+	if (dx * dx + dy * dy + dz * dz > rr * rr) {
+		return false;
+	}
+	f32 loc[3];
+	fracture_qrot_inv(r + 8, dx, dy, dz, loc);
+	f32 cx = fmaxf(-hx, fminf(loc[0], hx));
+	f32 cy = fmaxf(-hy, fminf(loc[1], hy));
+	f32 cz = fmaxf(-hz, fminf(loc[2], hz));
+	f32 ex = loc[0] - cx, ey = loc[1] - cy, ez = loc[2] - cz;
+	return ex * ex + ey * ey + ez * ez <= sr * sr;
+}
+
+// Swept rigid-body impact detection, chunk breakoff, shockwave scheduling, and dynamic body drag
+static void fracture_apply_impacts(mesh_fracture_t *fr, i32 frame, f32 dt, const f32 *body_rows, void **body_ptrs, i32 body_count) {
+	if (body_count <= 0) {
+		return;
+	}
+	f32 pa[3];
+	for (i32 bi = 0; bi < body_count; bi++) {
+		const f32 *r  = body_rows + bi * 20;
+		f32        vx = r[12], vy = r[13], vz = r[14];
+		f32        spd = sqrtf(vx * vx + vy * vy + vz * vz);
+		if (spd < 0.4f) {
+			continue;
+		}
+		f32 p1[3] = {r[0], r[1], r[2]};
+		f32 p0[3] = {p1[0] - vx * dt, p1[1] - vy * dt, p1[2] - vz * dt};
+		f32 dx_s = p1[0] - p0[0], dy_s = p1[1] - p0[1], dz_s = p1[2] - p0[2];
+		f32 seg2 = dx_s * dx_s + dy_s * dy_s + dz_s * dz_s;
+		f32 brad = r[3] < 0.5f ? r[4] : sqrtf(r[4] * r[4] + r[5] * r[5] + r[6] * r[6]);
+
+		bool hit_any    = false;
+		i32  hit_chunks = 0;
+		f32  hit_pos[3] = {0.0f, 0.0f, 0.0f};
+		f32  best_t     = 2.0f;
+
+		for (i32 p = 0; p < fr->np_main; p++) {
+			f32 *s = fr->st + p * FRACTURE_BS;
+			if (s[13] > 0.5f) {
+				continue;
+			}
+			// Broadphase closest point on [p0, p1] to chunk center
+			f32 t = 1.0f;
+			if (seg2 > 1e-10f) {
+				t = ((s[0] - p0[0]) * dx_s + (s[1] - p0[1]) * dy_s + (s[2] - p0[2]) * dz_s) / seg2;
+				t = fminf(fmaxf(t, 0.0f), 1.0f);
+			}
+			f32 qx = p0[0] + dx_s * t, qy = p0[1] + dy_s * t, qz = p0[2] + dz_s * t;
+			f32 cdx = s[0] - qx, cdy = s[1] - qy, cdz = s[2] - qz;
+			f32 crr = fr->rad[p] + brad + 0.03f;
+			if (cdx * cdx + cdy * cdy + cdz * cdz > crr * crr) {
+				continue;
+			}
+
+			// Fine test against chunk collision spheres along swept collider path
+			bool hit_p   = false;
+			f32  hit_t   = 1.0f;
+			f32  hp_p[3] = {s[0], s[1], s[2]};
+			i32  skp     = fr->sk[p];
+			f32  sr      = fr->rp[p] + 0.02f;
+			for (i32 i = 0; i < skp; i++) {
+				fracture_sphere_world(fr, p, i, pa);
+				f32 ts = 1.0f;
+				if (seg2 > 1e-10f) {
+					ts = ((pa[0] - p0[0]) * dx_s + (pa[1] - p0[1]) * dy_s + (pa[2] - p0[2]) * dz_s) / seg2;
+					ts = fminf(fmaxf(ts, 0.0f), 1.0f);
+				}
+				f32 bp[3] = {p0[0] + dx_s * ts, p0[1] + dy_s * ts, p0[2] + dz_s * ts};
+				if (fracture_sphere_hits_rb(r, bp, pa, sr)) {
+					if (!hit_p || ts < hit_t) {
+						hit_p   = true;
+						hit_t   = ts;
+						hp_p[0] = bp[0];
+						hp_p[1] = bp[1];
+						hp_p[2] = bp[2];
+					}
+				}
+			}
+			if (!hit_p) {
+				continue;
+			}
+			if (!hit_any || hit_t < best_t) {
+				best_t     = hit_t;
+				hit_pos[0] = hp_p[0];
+				hit_pos[1] = hp_p[1];
+				hit_pos[2] = hp_p[2];
+			}
+			hit_any = true;
+			hit_chunks++;
+
+			fr->has_impact = true;
+			fr->imp_pos[0] = hit_pos[0];
+			fr->imp_pos[1] = hit_pos[1];
+			fr->imp_pos[2] = hit_pos[2];
+			fr->imp_vel[0] = vx;
+			fr->imp_vel[1] = vy;
+			fr->imp_vel[2] = vz;
+			fracture_release(fr, p);
+			// Transfer direct impact momentum to the struck chunk
+			s[7] += vx * 0.35f;
+			s[8] += vy * 0.35f;
+			s[9] += vz * 0.35f;
+		}
+
+		if (hit_any) {
+			fr->has_impact = true;
+			fr->imp_pos[0] = hit_pos[0];
+			fr->imp_pos[1] = hit_pos[1];
+			fr->imp_pos[2] = hit_pos[2];
+			fr->imp_vel[0] = vx;
+			fr->imp_vel[1] = vy;
+			fr->imp_vel[2] = vz;
+
+			if (fr->collapse == FRACTURE_COLLAPSE_IMPACT) {
+				f32 max_d = 0.05f;
+				for (i32 p = 0; p < fr->np_main; p++) {
+					f32 *s  = fr->st + p * FRACTURE_BS;
+					f32  dx = s[0] - hit_pos[0], dy = s[1] - hit_pos[1], dz = s[2] - hit_pos[2];
+					f32  d = sqrtf(dx * dx + dy * dy + dz * dz);
+					if (d > max_d) {
+						max_d = d;
+					}
+				}
+				for (i32 p = 0; p < fr->np_main; p++) {
+					f32 *s = fr->st + p * FRACTURE_BS;
+					if (s[13] > 0.5f) {
+						continue;
+					}
+					f32 dx = s[0] - hit_pos[0], dy = s[1] - hit_pos[1], dz = s[2] - hit_pos[2];
+					f32 u     = sqrtf(dx * dx + dy * dy + dz * dz) / max_d;
+					f32 wave  = fr->spread > 0.0f ? fr->spread * (0.85f * u + 0.15f * fracture_rnd(fr, p * 5.31f + 2.0f)) : 0.0f;
+					f32 t_rel = (f32)frame + wave;
+					if (t_rel < fr->t0[p]) {
+						fr->t0[p] = t_rel;
+					}
+				}
+				if (fr->dparent != NULL) {
+					for (i32 p = fr->np_main; p < fr->np; p++) {
+						i32 par = fr->dparent[p - fr->np_main];
+						f32 tr  = fr->st[par * FRACTURE_BS + 13] > 0.5f ? (f32)frame : fr->t0[par];
+						if (tr < fr->t0[p]) {
+							fr->t0[p] = tr;
+						}
+					}
+				}
+			}
+			else if (fr->dparent != NULL) {
+				for (i32 p = fr->np_main; p < fr->np; p++) {
+					i32 par = fr->dparent[p - fr->np_main];
+					if (fr->st[par * FRACTURE_BS + 13] > 0.5f && fr->st[p * FRACTURE_BS + 13] < 0.5f) {
+						fracture_release(fr, p);
+					}
+				}
+			}
+
+			// Reaction drag on dynamic colliding rigid body
+			if (r[7] > 0.0f && body_ptrs != NULL && body_ptrs[bi] != NULL) {
+				f32 drag = fminf(0.10f * (f32)hit_chunks, 0.40f);
+				physics_body_apply_impulse(body_ptrs[bi], (vec4_t){-vx * drag, -vy * drag, -vz * drag, 0.0f});
+			}
+		}
+	}
+}
+
+// External forces (force fields, fluid grid soak, ocean buoyancy/drag) before GPU step
 static void fracture_apply_external(mesh_fracture_t *fr, f32 dt, physics_sim_t *grid) {
 	vec4_t           g     = physics_get_gravity();
 	i32              pull  = physics_field_any(0);
@@ -2273,7 +2504,10 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		f32 ol  = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
 		f32 lat = 0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r);
 		lat     = fminf(fmaxf(lat, 0.0f), 1.0f);
-		if (fr->collapse == FRACTURE_COLLAPSE_BOTTOM) {
+		if (fr->collapse == FRACTURE_COLLAPSE_IMPACT) {
+			fr->t0[p] = 1e9f;
+		}
+		else if (fr->collapse == FRACTURE_COLLAPSE_BOTTOM) {
 			// Bottom-up progressive crush: columns/base fail first, upper stories last
 			f32 wz    = 0.72f - 0.30f * s01;
 			f32 wlat  = 0.16f + 0.32f * s01;
@@ -2317,8 +2551,13 @@ static mesh_fracture_t *mesh_fracture_create_solid(mesh_geo_t *in, mesh_fracture
 		s[2]     = fr->pc[p * 4 + 2];
 		s[6]     = 1.0f;
 		// Debris pours & trickles out continuously as the parent seam cracks and crushes!
-		f32 jitter = (d % 5 >= 3) ? (2.0f + fracture_rnd(fr, d * 4.71f + 17.0f) * 14.0f) : ((fracture_rnd(fr, d * 4.71f + 17.0f) - 0.35f) * 8.0f);
-		fr->t0[p]  = fmaxf(fr->start, fr->t0[par] + jitter);
+		if (fr->collapse == FRACTURE_COLLAPSE_IMPACT) {
+			fr->t0[p] = 1e9f;
+		}
+		else {
+			f32 jitter = (d % 5 >= 3) ? (2.0f + fracture_rnd(fr, d * 4.71f + 17.0f) * 14.0f) : ((fracture_rnd(fr, d * 4.71f + 17.0f) - 0.35f) * 8.0f);
+			fr->t0[p]  = fmaxf(fr->start, fr->t0[par] + jitter);
+		}
 	}
 	return fr;
 }
@@ -3074,7 +3313,10 @@ static mesh_fracture_t *mesh_fracture_create_shell(mesh_geo_t *in, mesh_fracture
 		f32 ox = fr->pc[p * 4] - fr->mcx, oy = fr->pc[p * 4 + 1] - fr->mcy;
 		f32 ol  = fmaxf(sqrtf(ox * ox + oy * oy), 0.0001f);
 		f32 lat = fminf(fmaxf(0.5f + 0.5f * ((ox * asym_x + oy * asym_y) / max_r), 0.0f), 1.0f);
-		if (fr->collapse == FRACTURE_COLLAPSE_RADIAL) {
+		if (fr->collapse == FRACTURE_COLLAPSE_IMPACT) {
+			fr->t0[p] = 1e9f;
+		}
+		else if (fr->collapse == FRACTURE_COLLAPSE_RADIAL) {
 			f32 rn    = fminf(ol / max_r, 1.0f);
 			f32 wr    = 0.75f - 0.30f * s01;
 			f32 wlat  = 0.35f * s01;
@@ -3122,7 +3364,7 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 	fr->nv              = nv;
 	fr->mode            = mode;
 	fr->collapse        = collapse;
-	fr->start           = start;
+	fr->start           = collapse == FRACTURE_COLLAPSE_IMPACT ? 1e9f : start;
 	fr->spread          = spread;
 	fr->blast           = blast;
 	fr->spin            = spin;
@@ -3166,6 +3408,7 @@ mesh_fracture_t *mesh_fracture_create(mesh_geo_t *in, ui_node_t *node) {
 
 // Minimal GPU compute fracture physics (matches base/shaders/compute/gpu_fracture.shader)
 #define FRACTURE_GPU_MAXC  65536
+#define FRACTURE_GPU_MAXB  64
 #define FRACTURE_GPU_ITER  10
 #define FRACTURE_GPU_SLOTS 16
 
@@ -3180,6 +3423,7 @@ enum {
 	FR_S_NC   = 7,
 	FR_S_CT   = 8,
 	FR_S_ACC  = 9,
+	FR_S_RB   = 10,
 };
 enum {
 	FR_K_FORCES    = 0,
@@ -3257,13 +3501,22 @@ static void fracture_gpu_init(mesh_fracture_t *fr) {
 	}
 	fr->gpu_inv_cell = 1.0f / fmaxf(max_rad * 2.0f, 0.05f);
 
-	u64 sizes[10] = {
-	    (u64)np * FRACTURE_BS,       (u64)np * 4, (u64)np * 4, (u64)np * FRACTURE_K * 3, (u64)math_max(ng, 1) * 3, 2048, 2048 * 32, 1,
-	    (u64)FRACTURE_GPU_MAXC * 16, (u64)np * 8,
+	u64 sizes[11] = {
+	    (u64)np * FRACTURE_BS,
+	    (u64)np * 4,
+	    (u64)np * 4,
+	    (u64)np * FRACTURE_K * 3,
+	    (u64)math_max(ng, 1) * 3,
+	    2048,
+	    2048 * 32,
+	    1,
+	    (u64)FRACTURE_GPU_MAXC * 16,
+	    (u64)np * 8,
+	    (u64)FRACTURE_GPU_MAXB * 20,
 	};
 	u64 at = FRACTURE_GPU_SLOTS;
 	memset(fr->gpu_slots, 0, sizeof(fr->gpu_slots));
-	for (i32 i = 0; i < 10; i++) {
+	for (i32 i = 0; i < 11; i++) {
 		fr->gpu_slots[i] = (u32)at;
 		at += sizes[i];
 	}
@@ -3296,18 +3549,30 @@ static void fracture_gpu_init(mesh_fracture_t *fr) {
 	free(meta);
 }
 
-static void fracture_gpu_frame(mesh_fracture_t *fr, f32 dt) {
+static void fracture_gpu_frame(mesh_fracture_t *fr, f32 dt, const f32 *body_rows, i32 body_count) {
 	i32                  np  = fr->np;
 	vec4_t               g   = physics_get_gravity();
 	f32                  sdt = dt / FRACTURE_SUB;
 	fracture_gpu_const_t k   = {
-	    .counts = {(u32)np, FRACTURE_GPU_MAXC, fr->gpu_has_ground ? 1u : 0u, (u32)fr->mode},
+	    .counts = {(u32)np, FRACTURE_GPU_MAXC, fr->gpu_has_ground ? 1u : 0u, (u32)body_count},
 	    .grav   = {g.x, g.y, g.z, sdt},
 	    .params = {fr->gpu_inv_cell, fr->mode == FRACTURE_MODE_SOLID ? 0.78f : 0.6f, fr->mode == FRACTURE_MODE_SOLID ? 0.12f : 0.25f, fr->gpu_ground_z},
 	    .ground = {fr->gpu_ground_n[0], fr->gpu_ground_n[1], fr->gpu_ground_n[2], fr->shrink},
 	};
+	f32 sub_rows[FRACTURE_GPU_MAXB * 20];
 	gpu_storage_write(fr->gpu_buf, (u64)fr->gpu_slots[FR_S_ST] * 4, fr->st, (u64)np * FRACTURE_BS * sizeof(f32));
 	for (i32 s = 0; s < FRACTURE_SUB; s++) {
+		if (body_count > 0) {
+			f32 back = (f32)(FRACTURE_SUB - 1 - s) * sdt;
+			memcpy(sub_rows, body_rows, (size_t)body_count * 20 * sizeof(f32));
+			for (i32 bi = 0; bi < body_count; bi++) {
+				f32 *r = sub_rows + bi * 20;
+				r[0] -= r[12] * back;
+				r[1] -= r[13] * back;
+				r[2] -= r[14] * back;
+			}
+			gpu_storage_write(fr->gpu_buf, (u64)fr->gpu_slots[FR_S_RB] * 4, sub_rows, (u64)body_count * 20 * sizeof(f32));
+		}
 		fracture_gpu_run(fr, &k, FR_K_FORCES, np);
 		fracture_gpu_run(fr, &k, FR_K_CLEAR, 2048);
 		fracture_gpu_run(fr, &k, FR_K_HASH, fr->np_main);
@@ -3355,7 +3620,12 @@ void mesh_fracture_destroy(mesh_fracture_t *fr) {
 
 // Called once per frame after the rigid bodies (runs GPU fracture sequentially alongside GPU ocean/fluid)
 void mesh_fracture_frame(mesh_fracture_t *fr, i32 frame, f32 dt, physics_sim_t *grid) {
+	f32   body_rows[FRACTURE_GPU_MAXB * 20];
+	void *body_ptrs[FRACTURE_GPU_MAXB];
+	i32   body_count = physics_collect_rigid_bodies(body_rows, body_ptrs, FRACTURE_GPU_MAXB);
+
 	fracture_update_kinematic_upper(fr, frame, dt);
+	fracture_apply_impacts(fr, frame, dt, body_rows, body_ptrs, body_count);
 	for (i32 p = 0; p < fr->np; p++) {
 		if (fr->st[p * FRACTURE_BS + 13] < 0.5f && fr->t0[p] <= frame) {
 			fracture_release(fr, p);
@@ -3363,7 +3633,7 @@ void mesh_fracture_frame(mesh_fracture_t *fr, i32 frame, f32 dt, physics_sim_t *
 	}
 	fracture_apply_external(fr, dt, grid);
 	if (fr->gpu_buf != NULL) {
-		fracture_gpu_frame(fr, dt);
+		fracture_gpu_frame(fr, dt, body_rows, body_count);
 	}
 }
 
@@ -4039,6 +4309,6 @@ void mesh_fracture_node_init() {
 	nodes_mesh_def_value(n, _tr("Shift"), 0.0, 0.0, 2.0, 100);
 	nodes_mesh_def_value(n, _tr("Direction"), 0.0, 0.0, 360.0, 10);
 	nodes_mesh_def_button(n, _tr("Mode"), "ENUM", 0, "Solid\nShell");
-	nodes_mesh_def_button(n, _tr("Collapse"), "ENUM", 0, "Bottom Up\nTop Down\nRadial");
+	nodes_mesh_def_button(n, _tr("Collapse"), "ENUM", 0, "Bottom Up\nTop Down\nRadial\nImpact");
 	any_map_set(nodes_mesh_node_evals, "MESH_FRACTURE", mesh_fracture_node_eval);
 }
