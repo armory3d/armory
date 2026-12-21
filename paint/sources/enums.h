@@ -202,10 +202,12 @@ typedef enum {
 } texture_ldr_format_t;
 
 typedef enum {
-	MESH_FORMAT_OBJ = 0,
-	MESH_FORMAT_ARM = 1,
-	MESH_FORMAT_ABC = 2,
-	MESH_FORMAT_GLB = 3,
+	MESH_FORMAT_OBJ      = 0,
+	MESH_FORMAT_ARM      = 1,
+	MESH_FORMAT_ABC      = 2,
+	MESH_FORMAT_VDB      = 3,
+	MESH_FORMAT_FLIPBOOK = 4,
+	MESH_FORMAT_GLB      = 5,
 } mesh_format_t;
 
 typedef enum {

@@ -624,6 +624,11 @@ bool nodes_mesh_is_volume(mesh_object_t *o) {
 	return slot != NULL && slot->canvas != NULL && (nodes_mesh_has_node(slot->canvas, "MESH_SMOKE") || nodes_mesh_has_node(slot->canvas, "MESH_FIRE"));
 }
 
+bool nodes_mesh_is_fire(mesh_object_t *o) {
+	mesh_nodes_t *slot = nodes_mesh_get(o, false);
+	return slot != NULL && slot->canvas != NULL && nodes_mesh_has_node(slot->canvas, "MESH_FIRE");
+}
+
 // Strands from the hair node, rendered with an anisotropic hair BSDF by the full path tracer
 bool nodes_mesh_is_hair(mesh_object_t *o) {
 	mesh_nodes_t *slot = nodes_mesh_get(o, false);

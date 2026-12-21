@@ -340,6 +340,8 @@ typedef struct context {
 	i32                         export_mesh_index;
 	bool                        pack_assets_on_export;
 	bool                        export_mesh_embed_textures;
+	i32                         export_flipbook_grid;
+	i32                         export_flipbook_res;
 	bool                        pack_assets_on_save;
 	vec4_t                      paint_vec;
 	f32                         last_paint_x;

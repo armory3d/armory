@@ -382,7 +382,7 @@ void render_gizmo_render_bones() {
 
 // Drawn over the scene, the gizmo is not part of scene_meshes
 void render_gizmo_draw() {
-	if (g_context->gizmo->visible) {
+	if (g_context->gizmo->visible && !g_context->capturing_screenshot) {
 		mesh_object_t *gizmo       = g_context->gizmo->ext;
 		_mesh_object_last_pipeline = NULL;
 		mesh_object_render(gizmo, render_path_base_own_scon(gizmo), _render_path_bind_params);

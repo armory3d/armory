@@ -452,17 +452,21 @@ void box_export_tab_export_mesh(i32 *tab) {
 		        "obj",
 		        "arm",
 		        "abc",
+		        "vdb",
+		        "flipbook",
 		        "glb",
 		    },
-		    4);
+		    6);
 #else
 		string_array_t *export_mesh_format_combo = any_array_create_from_raw_tmp(
 		    (void *[]){
 		        "obj",
 		        "arm",
 		        "abc",
+		        "vdb",
+		        "flipbook",
 		    },
-		    3);
+		    5);
 #endif
 
 		ui_combo((int *)&g_context->export_mesh_format, export_mesh_format_combo, tr("Format"), true, UI_ALIGN_LEFT, true);
@@ -501,9 +505,29 @@ void box_export_tab_export_mesh(i32 *tab) {
 		if (g_context->export_mesh_format == MESH_FORMAT_GLB) {
 			ui_check(&g_context->export_mesh_embed_textures, tr("Embed Textures"), "");
 		}
-		else if (g_context->export_mesh_format == MESH_FORMAT_ABC) {
+		else if (g_context->export_mesh_format == MESH_FORMAT_ABC || g_context->export_mesh_format == MESH_FORMAT_VDB) {
 			ui_text(string_tmp("%s %s @ %s fps", i32_to_string(tab_timeline_get_max_frames()), tr("frames"), i32_to_string(tab_timeline_get_frame_rate())),
 			        UI_ALIGN_LEFT, 0x00000000);
+		}
+		else if (g_context->export_mesh_format == MESH_FORMAT_FLIPBOOK) {
+			ui_row2();
+			string_array_t *grid_combo = any_array_create_from_raw_tmp(
+			    (void *[]){
+			        "4x4",
+			        "8x8",
+			        "16x16",
+			    },
+			    3);
+			ui_combo(&g_context->export_flipbook_grid, grid_combo, tr("Grid"), true, UI_ALIGN_LEFT, true);
+			string_array_t *res_combo = any_array_create_from_raw_tmp(
+			    (void *[]){
+			        "1024",
+			        "2048",
+			        "4096",
+			        "8192",
+			    },
+			    4);
+			ui_combo(&g_context->export_flipbook_res, res_combo, tr("Resolution"), true, UI_ALIGN_LEFT, true);
 		}
 
 		ui_row2();
@@ -512,7 +536,8 @@ void box_export_tab_export_mesh(i32 *tab) {
 		}
 		if (ui_icon_button(tr("Export"), ICON_CHECK, UI_ALIGN_CENTER)) {
 			ui_box_hide();
-			ui_files_show(export_mesh_format_combo->buffer[g_context->export_mesh_format], true, false, &box_export_tab_export_mesh_path_picked);
+			char *ext = g_context->export_mesh_format == MESH_FORMAT_FLIPBOOK ? "png" : export_mesh_format_combo->buffer[g_context->export_mesh_format];
+			ui_files_show(ext, true, false, &box_export_tab_export_mesh_path_picked);
 		}
 	}
 }

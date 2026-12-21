@@ -32,6 +32,8 @@ void context_init() {
 	g_context->export_mesh_index            = 0;
 	g_context->pack_assets_on_export        = true;
 	g_context->export_mesh_embed_textures   = false;
+	g_context->export_flipbook_grid         = 1;
+	g_context->export_flipbook_res          = 1;
 	g_context->pack_assets_on_save          = false;
 	g_context->paint_vec                    = (vec4_t){0.0, 0.0, 0.0, 1.0};
 	g_context->last_paint_x                 = -1.0;
