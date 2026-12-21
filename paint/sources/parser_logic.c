@@ -190,6 +190,9 @@ ui_node_t_array_t *parser_logic_get_root_nodes(ui_node_canvas_t *node_group) {
 	for (i32 i = 0; i < node_group->nodes->length; ++i) {
 		ui_node_t *node   = node_group->nodes->buffer[i];
 		bool       linked = false;
+		if (ui_node_is_frame(node)) {
+			continue;
+		}
 		for (i32 i = 0; i < node->outputs->length; ++i) {
 			ui_node_socket_t       *out = node->outputs->buffer[i];
 			ui_node_link_t_array_t *ls  = parser_logic_get_output_links(out);
@@ -208,7 +211,8 @@ ui_node_t_array_t *parser_logic_get_root_nodes(ui_node_canvas_t *node_group) {
 void parser_logic_parse(ui_node_canvas_t *canvas) {
 	parser_logic_nodes = canvas->nodes;
 
-	parser_logic_links = canvas->links;
+	parser_logic_links = any_array_create_from_raw((void *[]){}, 0);
+	sender_receiver_resolved_links(canvas->nodes, canvas->links, parser_logic_links);
 
 	parser_logic_parsed_nodes = any_array_create_from_raw((void *[]){}, 0);
 

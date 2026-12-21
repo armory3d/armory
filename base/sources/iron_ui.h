@@ -390,6 +390,8 @@ void  ui_end_frame();
 void  ui_fade_color(float alpha);
 void  ui_draw_string(char *text, float x_offset, float y_offset, int align, bool truncation);
 void  ui_draw_shadow(float x, float y, float w, float h);
+void  ui_fill_round_rect(float x, float y, float w, float h, float r);
+void  ui_stroke_round_rect(float x, float y, float w, float h, float r, float s);
 void  ui_draw_rect(bool fill, bool shadows, float x, float y, float w, float h);
 void  ui_draw_round_bottom(float x, float y, float w);
 void  ui_start_text_edit(char **value, int align);
@@ -506,7 +508,13 @@ typedef enum ui_node_flag {
 	UI_NODE_FLAG_COLLAPSED = 1,
 	UI_NODE_FLAG_PREVIEW   = 2,
 	UI_NODE_FLAG_CODE_HIDE = 4,
+	UI_NODE_FLAG_DOT       = 8,
 } ui_node_flag_t;
+
+typedef enum ui_dot_state {
+	UI_DOT_PARTNER = 1,
+	UI_DOT_ERROR   = 2,
+} ui_dot_state_t;
 
 typedef struct ui_node {
 	int                     id;
@@ -582,6 +590,39 @@ void ui_nodes_popup_render(ui_node_canvas_t *canvas);
 
 void ui_remove_node(ui_node_t *n, ui_node_canvas_t *canvas);
 
+#define UI_FRAME_MAX_MEMBERS   1024
+#define UI_FRAME_PALETTE_COUNT 7
+#define UI_FRAME_HEADER        34.0f
+#define UI_FRAME_LABEL_PAD     10.0f
+
+typedef enum {
+	UI_FRAME_HIT_NONE,
+	UI_FRAME_HIT_HEADER,
+	UI_FRAME_HIT_EDGE
+} ui_frame_hit_t;
+
+typedef float (*ui_frame_node_metric_t)(ui_node_canvas_t *, ui_node_t *);
+
+extern const uint32_t ui_frame_palette[UI_FRAME_PALETTE_COUNT];
+bool                  ui_node_is_frame(ui_node_t *n);
+ui_node_t            *ui_frame_new(int id, float x, float y);
+float                 ui_frame_get_height(ui_node_t *f);
+void                  ui_frame_remap_members(ui_node_t *f, const int *old_ids, const int *new_ids, int count);
+ui_node_t            *ui_frame_of(ui_node_canvas_t *c, int id);
+void                  ui_frame_leave(ui_node_canvas_t *c, int id);
+void                  ui_frame_join(ui_node_canvas_t *c, ui_node_t *frame, const int *ids, int count);
+int                   ui_frame_free_nodes(ui_node_canvas_t *c, const int *ids, int count, int *out);
+int                   ui_frame_drag_set(ui_node_canvas_t *c, const int *selected, int count, int *out, int max);
+ui_node_t            *ui_frame_drop_target(ui_node_canvas_t *c, float x, float y, const int *drag_ids, int count);
+void                  ui_frame_fit(ui_node_canvas_t *c, ui_frame_node_metric_t node_h, ui_frame_node_metric_t node_top, ui_frame_node_metric_t node_w);
+ui_frame_hit_t        ui_frame_hit(float x, float y, float w, float h, float px, float py, float header_h, float edge);
+float                 ui_frame_label_size(float base, float zoom, float frame_w, float frame_h, float text_w);
+void                  ui_frame_label_plate(float scale, float size, int *px, float *text_y, float *plate_y, float *plate_h);
+float                 ui_frame_header_band(float scale, float size);
+ui_node_t            *ui_frame_add(ui_nodes_t *nodes, ui_node_canvas_t *canvas, float x, float y);
+void                  ui_frame_pick_up(ui_nodes_t *nodes, ui_node_canvas_t *canvas, int id, float x, float y);
+ui_node_t            *ui_node_pick(ui_node_canvas_t *canvas);
+
 float                  UI_NODES_SCALE();
 float                  UI_NODES_PAN_X();
 float                  UI_NODES_PAN_Y();
@@ -600,6 +641,34 @@ extern void (*ui_nodes_on_node_remove)(ui_node_t *);
 extern void (*ui_nodes_on_node_changed)(ui_node_t *);
 extern bool ui_nodes_grid_snap;
 extern int  ui_nodes_value_decimals;
+extern char *(*ui_nodes_on_dot_label)(ui_node_t *);
+extern int (*ui_nodes_on_dot_state)(ui_node_t *);
+extern void (*ui_nodes_on_dot_frame)(ui_node_canvas_t *);
+extern void (*ui_nodes_on_dot_overlay)(ui_node_canvas_t *);
+extern void (*ui_nodes_on_dot_label_double_click)(ui_node_t *);
+extern void (*ui_nodes_on_dot_label_edited)(ui_node_t *, char *);
+extern void (*ui_nodes_on_paste)(ui_node_canvas_t *, ui_node_t **, int);
+
+extern gpu_texture_t ui_socket_image;
+
+void       ui_nodes_dot_edit_label(ui_node_t *node);
+bool       ui_is_selected(ui_node_t *node);
+float      UI_DOT_SIZE();
+float      UI_DOT_STEM();
+void       ui_dot_begin_frame(ui_node_canvas_t *canvas);
+bool       ui_dot_label_was_pressed();
+bool       ui_dot_hit(ui_node_t *node);
+bool       ui_mouse_over_regular_node(ui_node_canvas_t *canvas);
+void       ui_node_draw_order(ui_node_t **nodes, int length, int *order);
+void       ui_node_draw_dot(ui_node_canvas_t *canvas, ui_node_t *node, bool overlay_pass);
+bool       ui_node_culled(ui_node_canvas_t *canvas, ui_node_t *node);
+void       ui_node_dot_center(ui_node_t *node, float *x, float *y);
+ui_node_t *ui_node_at_input(ui_node_canvas_t *canvas);
+void       ui_draw_link_dotted(float x1, float y1, float x2, float y2, uint32_t color);
+void       ui_popup(int x, int y, int w, int h, void (*commands)(ui_t *, void *, void *), void *data, void *data2);
+extern int ui_popup_h;
+extern int ui_popup_handle_node_id;
+extern void (*ui_popup_commands)(ui_t *, void *, void *);
 
 void   ui_node_canvas_encode(ui_node_canvas_t *canvas);
 size_t ui_node_canvas_encoded_size(ui_node_canvas_t *canvas);

@@ -15,6 +15,7 @@ A
 Absolutbetrag
 Hinzufügen
 Animation hinzufügen
+
 Farbfeld hinzufügen
 Neues Farbfeld hinzufügen
 Gewählte Farbe zu Farbfeldern hinzufügen
@@ -276,6 +277,7 @@ Füllmaske
 Füllmodus
 Filter
 Texturen filtern
+
 Flach
 Abflachen
 Float Kurve
@@ -472,6 +474,7 @@ Neues Theme
 Neue weiße Maske
 Weiter
 Nein
+
 Keine Antwort
 Node
 Node Vorschauen
@@ -583,6 +586,9 @@ Zufall
 Zufälligkeit
 Bereich
 Verhältnis
+
+
+
 Neuste
 Wiederherstellen {step}
 Spiegeln
@@ -592,6 +598,7 @@ Mesh neu importieren
 Texturen neu importieren
 Relativer Offset
 Entfernen
+
 Ebene umbenennen
 Renderer
 Umorientiert
@@ -650,6 +657,7 @@ Verborgene auswählen
 Material wählen
 Sichtbare auswählen
 Ausgewählt
+
 Sensibilität
 Farbe aufteilen
 Vektor aufteilen
