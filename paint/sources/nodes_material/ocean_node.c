@@ -342,8 +342,8 @@ static char *ocean_node_write(ui_node_t *node) {
 		    parser_material_kong,
 		    string_tmp(
 		        "if (%s_dome < 0.99) { float2 %s_nxy = (%s_s.rg * 2.0 - float2(1.0, 1.0)) * (%s * 1.35); float2 %s_cap = ocean_capillary_grad(%s_uv * "
-				"(%s_dscale * 1.05), %s_t) * (0.26 * (%s)); float2 %s_dith = float2(ocean_hash21(%s_uv * 2048.0) - 0.5, ocean_hash21(%s_uv * 2048.0 + "
-				"float2(71.3, 19.7)) - 0.5) * 0.0025; %s_wnor = normalize(float3(%s_nxy.x - %s_cap.x + %s_dith.x, %s_nxy.y - %s_cap.y + %s_dith.y, 1.0)); }",
+		        "(%s_dscale * 1.05), %s_t) * (0.26 * (%s)); float2 %s_dith = float2(ocean_hash21(%s_uv * 2048.0) - 0.5, ocean_hash21(%s_uv * 2048.0 + "
+		        "float2(71.3, 19.7)) - 0.5) * 0.0025; %s_wnor = normalize(float3(%s_nxy.x - %s_cap.x + %s_dith.x, %s_nxy.y - %s_cap.y + %s_dith.y, 1.0)); }",
 		        store, store, store, detail_str, store, store, store, store, detail_str, store, store, store, store, store, store, store, store, store, store));
 		parser_material_write(parser_material_kong, string_tmp("float2 %s_fn = %s_fe.nor_xy;", store, store));
 		parser_material_write(parser_material_kong, string_tmp("float %s_spz = sqrt(max(1.0 - min(%s_fn.x * %s_fn.x + %s_fn.y * %s_fn.y, 0.99), 0.0));", store,
