@@ -1338,6 +1338,7 @@ void import_arm_run_project(char *path) {
 		g_project->envmap = path_normalize(g_project->envmap);
 	}
 
+	g_context->pathtrace_mode        = g_project->pathtrace_mode;
 	render_path_raytrace_fog_density = g_project->fog_density;
 	render_path_raytrace_fog_color   = (u32)g_project->fog_color;
 	render_path_raytrace_dof         = g_project->camera_dof;

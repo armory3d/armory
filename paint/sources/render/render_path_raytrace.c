@@ -1161,7 +1161,7 @@ static buffer_t *render_path_raytrace_get_full_shader(u32 mask) {
 
 void render_path_raytrace_commands(bool use_live_layer) {
 	static i32 render_path_raytrace_last_fast = -1;
-	i32        is_fast                        = config_is_raytrace_fast() ? 1 : 0;
+	i32        is_fast                        = g_context->pathtrace_mode == PATHTRACE_MODE_FAST ? 1 : 0;
 	if (render_path_raytrace_last_fast != -1 && render_path_raytrace_last_fast != is_fast) {
 		render_path_raytrace_init_shader = true;
 		render_path_raytrace_ready       = false;

@@ -154,7 +154,6 @@ void                   config_load_theme(char *theme, bool tag_redraw);
 void                   config_enable_plugin(char *f);
 void                   config_disable_plugin(char *f);
 bool                   config_is_iphone();
-bool                   config_is_raytrace_fast();
 void                   box_append_show(char *path);
 void                   box_export_show_textures();
 void                   box_export_show_bake_material();

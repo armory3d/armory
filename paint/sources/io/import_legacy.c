@@ -122,6 +122,7 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 	project->envmap_strength        = armpack_map_get_f32(old, "envmap_strength");
 	project->envmap_angle           = armpack_map_get_f32(old, "envmap_angle");
 	project->envmap_blur            = armpack_map_get_i32(old, "envmap_blur");
+	project->pathtrace_mode         = armpack_map_get_i32(old, "pathtrace_mode");
 	project->fog_density            = armpack_map_get_f32(old, "fog_density");
 	project->fog_color              = armpack_map_get_i32(old, "fog_color");
 	project->camera_world           = any_map_get(old, "camera_world");
@@ -327,6 +328,7 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 }
 
 project_t *import_arm_from_version_24(any_map_t *old) {
+	armpack_map_set_i32(old, "pathtrace_mode", PATHTRACE_MODE_FAST);
 	armpack_map_set_f32(old, "fog_density", 0.0);
 	armpack_map_set_i32(old, "fog_color", (i32)0xffffffff);
 	armpack_map_set_f32(old, "camera_dof", 0.0);

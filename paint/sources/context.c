@@ -27,6 +27,7 @@ void context_init() {
 	g_context->split_by                     = SPLIT_TYPE_OBJECT;
 	g_context->select_time                  = 0.0;
 	g_context->viewport_mode                = g_config->viewport_mode;
+	g_context->pathtrace_mode               = PATHTRACE_MODE_FAST;
 	g_context->hscale_was_changed           = false;
 	g_context->export_mesh_format           = MESH_FORMAT_OBJ;
 	g_context->export_mesh_index            = 0;

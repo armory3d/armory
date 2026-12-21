@@ -112,7 +112,6 @@ void config_save() {
 	json_encode_i32("camera_controls", g_config->camera_controls);
 	json_encode_string("server", g_config->server);
 	json_encode_i32("viewport_mode", g_config->viewport_mode);
-	json_encode_i32("pathtrace_mode", g_config->pathtrace_mode);
 	json_encode_i32("pathtrace_frames", g_config->pathtrace_frames);
 	json_encode_bool("pressure_radius", g_config->pressure_radius);
 	json_encode_f32("pressure_sensitivity", g_config->pressure_sensitivity);
@@ -275,7 +274,6 @@ config_t *config_create_default() {
 	c->mesh_params      = false;
 	c->dilate_radius    = 2;
 	c->blender          = "";
-	c->pathtrace_mode   = PATHTRACE_MODE_FAST;
 	c->pathtrace_frames = 8;
 	c->grid_snap        = false;
 	c->view2d_grid_show = false;
@@ -378,7 +376,6 @@ config_t *config_from_map_to_config(any_map_t *old) {
 	c->camera_controls       = armpack_map_get_i32(old, "camera_controls");
 	c->server                = string_copy(any_map_get(old, "server"));
 	c->viewport_mode         = armpack_map_get_i32(old, "viewport_mode");
-	c->pathtrace_mode        = armpack_map_get_i32(old, "pathtrace_mode");
 	c->pathtrace_frames      = armpack_map_get_i32(old, "pathtrace_frames");
 	c->pressure_radius       = armpack_map_get_i32(old, "pressure_radius") > 0;
 	c->pressure_sensitivity  = armpack_map_get_f32(old, "pressure_sensitivity");
@@ -411,10 +408,15 @@ config_t *config_from_map_to_config(any_map_t *old) {
 	return c;
 }
 
+config_t *config_from_version_6(any_map_t *old) {
+	// pathtrace_mode removed
+	return config_from_map_to_config(old);
+}
+
 config_t *config_from_version_5(any_map_t *old) {
 	config_t *def = config_create_default();
 	armpack_map_set_i32(old, "native_file_dialog", def->native_file_dialog);
-	return config_from_map_to_config(old);
+	return config_from_version_6(old);
 }
 
 config_t *config_from_version_4(any_map_t *old) {
@@ -447,7 +449,6 @@ config_t *config_from_version_1(any_map_t *old) {
 	any_map_set(old, "layout_tabs", def->layout_tabs);
 	armpack_map_set_f32(old, "rp_vignette", def->rp_vignette);
 	armpack_map_set_i32(old, "viewport_mode", def->viewport_mode);
-	armpack_map_set_i32(old, "pathtrace_mode", def->pathtrace_mode);
 	return config_from_version_2(old);
 }
 
@@ -460,7 +461,7 @@ static bool config_is_version(char *s, char *version) {
 
 config_t *config_from_old(char *s) {
 	config_t *(*fns[])(any_map_t *) = {
-	    config_from_version_1, config_from_version_2, config_from_version_3, config_from_version_4, config_from_version_5,
+	    config_from_version_1, config_from_version_2, config_from_version_3, config_from_version_4, config_from_version_5, config_from_version_6,
 	};
 	for (i32 v = sizeof(fns) / sizeof(fns[0]) - 1; v >= 0; --v) {
 		if (config_is_version(s, i32_to_string(v + 1))) {
@@ -650,7 +651,3 @@ bool config_is_iphone() {
 	return sys_display_ppi() > 330;
 }
 #endif
-
-bool config_is_raytrace_fast() {
-	return g_config->pathtrace_mode == PATHTRACE_MODE_FAST;
-}

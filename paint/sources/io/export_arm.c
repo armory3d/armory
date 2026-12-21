@@ -418,6 +418,7 @@ buffer_t *export_arm_encode_project(char *path) {
 	g_project->envmap_strength        = scene_world->strength;
 	g_project->envmap_angle           = g_context->envmap_angle;
 	g_project->envmap_blur            = g_context->show_envmap_blur;
+	g_project->pathtrace_mode         = g_context->pathtrace_mode;
 	g_project->fog_density            = render_path_raytrace_fog_density;
 	g_project->fog_color              = (i32)render_path_raytrace_fog_color;
 	g_project->camera_world           = mat4_to_f32_array(scene_camera->base->transform->local);

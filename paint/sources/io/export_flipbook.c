@@ -4,24 +4,24 @@
 // Flipbook texture atlas (.png) exporter
 // Always renders evenly-spaced timeline frames using the full path-traced viewport into a square NxN sprite sheet
 
-static bool            flipbook_active              = false;
-static char           *flipbook_path                = NULL;
-static gpu_texture_t  *flipbook_atlas               = NULL;
-static i32             flipbook_cols                = 8;
-static i32             flipbook_total               = 64;
-static i32             flipbook_size                = 2048;
-static i32             flipbook_tile                = 0;
-static i32             flipbook_wait                = 0;
-static i32             flipbook_saved_frame         = 0;
-static bool            flipbook_was_playing         = false;
-static bool            flipbook_saved_capturing     = false;
-static f32             flipbook_saved_vignette      = 0.0f;
-static f32             flipbook_saved_grain         = 0.0f;
-static viewport_mode_t flipbook_saved_viewport_mode = VIEWPORT_MODE_LIT;
-static i32             flipbook_saved_pathtrace     = PATHTRACE_MODE_FAST;
-static tool_type_t     flipbook_saved_tool          = TOOL_TYPE_BRUSH;
-static bool           *flipbook_saved_vis           = NULL;
-static i32             flipbook_saved_vis_count     = 0;
+static bool             flipbook_active              = false;
+static char            *flipbook_path                = NULL;
+static gpu_texture_t   *flipbook_atlas               = NULL;
+static i32              flipbook_cols                = 8;
+static i32              flipbook_total               = 64;
+static i32              flipbook_size                = 2048;
+static i32              flipbook_tile                = 0;
+static i32              flipbook_wait                = 0;
+static i32              flipbook_saved_frame         = 0;
+static bool             flipbook_was_playing         = false;
+static bool             flipbook_saved_capturing     = false;
+static f32              flipbook_saved_vignette      = 0.0f;
+static f32              flipbook_saved_grain         = 0.0f;
+static viewport_mode_t  flipbook_saved_viewport_mode = VIEWPORT_MODE_LIT;
+static pathtrace_mode_t flipbook_saved_pathtrace     = PATHTRACE_MODE_FAST;
+static tool_type_t      flipbook_saved_tool          = TOOL_TYPE_BRUSH;
+static bool            *flipbook_saved_vis           = NULL;
+static i32              flipbook_saved_vis_count     = 0;
 
 static void export_flipbook_prepare_tile(i32 tile) {
 	i32 max_frames = tab_timeline_get_max_frames();
@@ -71,8 +71,8 @@ static void export_flipbook_finish(bool save) {
 	g_config->rp_vignette           = flipbook_saved_vignette;
 	g_config->rp_grain              = flipbook_saved_grain;
 	g_context->tool                 = flipbook_saved_tool;
-	if (g_config->pathtrace_mode != flipbook_saved_pathtrace) {
-		g_config->pathtrace_mode         = flipbook_saved_pathtrace;
+	if (g_context->pathtrace_mode != flipbook_saved_pathtrace) {
+		g_context->pathtrace_mode        = flipbook_saved_pathtrace;
 		render_path_raytrace_ready       = false;
 		render_path_raytrace_init_shader = true;
 	}
@@ -213,13 +213,13 @@ void export_flipbook_run(char *path, mesh_object_t_array_t *paint_objects) {
 	g_config->rp_vignette           = 0.0f;
 	g_config->rp_grain              = 0.0f;
 	flipbook_saved_viewport_mode    = g_context->viewport_mode;
-	flipbook_saved_pathtrace        = g_config->pathtrace_mode;
+	flipbook_saved_pathtrace        = g_context->pathtrace_mode;
 	flipbook_saved_tool             = g_context->tool;
 	if (g_context->tool == TOOL_TYPE_BAKE || g_context->tool == TOOL_TYPE_COLORID) {
 		g_context->tool = TOOL_TYPE_BRUSH;
 	}
-	if (g_config->pathtrace_mode != PATHTRACE_MODE_FULL) {
-		g_config->pathtrace_mode         = PATHTRACE_MODE_FULL;
+	if (g_context->pathtrace_mode != PATHTRACE_MODE_FULL) {
+		g_context->pathtrace_mode        = PATHTRACE_MODE_FULL;
 		render_path_raytrace_ready       = false;
 		render_path_raytrace_init_shader = true;
 	}

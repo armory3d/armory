@@ -213,7 +213,7 @@ buffer_t *ops_encode_project(project_t *raw) {
 	encoded->capacity = size;
 
 	armpack_encode_start(encoded->buffer);
-	armpack_encode_map(50);
+	armpack_encode_map(51);
 
 	armpack_encode_string("version");
 	armpack_encode_string(raw->version);
@@ -243,6 +243,8 @@ buffer_t *ops_encode_project(project_t *raw) {
 	armpack_encode_f32(raw->envmap_angle);
 	armpack_encode_string("envmap_blur");
 	armpack_encode_bool(raw->envmap_blur);
+	armpack_encode_string("pathtrace_mode");
+	armpack_encode_i32(raw->pathtrace_mode);
 	armpack_encode_string("fog_density");
 	armpack_encode_f32(raw->fog_density);
 	armpack_encode_string("fog_color");

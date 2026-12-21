@@ -563,17 +563,16 @@ void ui_menubar_draw_category_items() {
 			        tr("Full"),
 			    },
 			    2);
-			ui_inline_radio(&g_config->pathtrace_mode, pathtrace_mode_items, UI_ALIGN_LEFT);
+			ui_inline_radio((int *)&g_context->pathtrace_mode, pathtrace_mode_items, UI_ALIGN_LEFT);
 			g_ui->enabled = true;
 			if (ui_item_changed()) {
 				render_path_raytrace_ready       = false;
 				render_path_raytrace_init_shader = true;
 				g_context->ddirty                = 2;
-				config_save();
-				ui_menu_keep_open = true;
+				ui_menu_keep_open                = true;
 			}
 
-			bool full_pathtrace = g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE && !config_is_raytrace_fast();
+			bool full_pathtrace = g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE && g_context->pathtrace_mode == PATHTRACE_MODE_FULL;
 			g_ui->enabled       = full_pathtrace;
 			ui_menu_align();
 			if (ui_menu_sub_button(tr("Effects")) && full_pathtrace) {

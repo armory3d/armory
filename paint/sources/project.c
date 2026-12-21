@@ -296,6 +296,7 @@ void project_new(bool reset_layers) {
 	scene_camera->data->near_plane      = 0.01;
 	scene_camera->data->far_plane       = 100.0;
 	scene_camera->data->frustum_culling = false;
+	g_context->pathtrace_mode           = PATHTRACE_MODE_FAST;
 	render_path_raytrace_fog_density    = 0.0;
 	render_path_raytrace_fog_color      = 0xffffffff;
 	render_path_raytrace_dof            = 0.0;
