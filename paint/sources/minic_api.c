@@ -921,7 +921,6 @@ void minic_register_builtins() {
 	MINIC_I(node_previews);
 	MINIC_I(material_live);
 	MINIC_I(tools);
-	MINIC_I(pathtrace_mode);
 	MINIC_I(pathtrace_frames);
 	MINIC_END();
 
@@ -941,6 +940,7 @@ void minic_register_builtins() {
 	MINIC_I(brush_blending);
 	MINIC_I(brush_sculpt);
 	MINIC_I(viewport_mode);
+	MINIC_I(pathtrace_mode);
 	MINIC_I(xray);
 	MINIC_B(capturing_screenshot);
 	MINIC_F(envmap_angle);
@@ -951,10 +951,14 @@ void minic_register_builtins() {
 	MINIC_O(assets, string_array_t);
 	MINIC_I(is_bgra);
 	MINIC_S(envmap);
+	MINIC_I(pathtrace_mode);
+	MINIC_F(fog_density);
+	MINIC_I(fog_color);
 	MINIC_F(camera_fov);
 	MINIC_F(camera_near);
 	MINIC_F(camera_far);
 	MINIC_B(camera_frustum_culling);
+	MINIC_F(camera_dof);
 	MINIC_O(camera_world, f32_array_t);
 	MINIC_O(camera_origin, f32_array_t);
 	MINIC_P(swatches);

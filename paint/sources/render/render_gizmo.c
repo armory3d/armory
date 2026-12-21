@@ -175,10 +175,12 @@ static bool gizmo_transform_end() {
 }
 
 // Selection rect of the cursor tool, dragged from a click which did not hit the gizmo
-static bool gizmo_rect_pressed = false;
-static bool gizmo_rect_active  = false;
-static f32  gizmo_rect_x       = 0.0;
-static f32  gizmo_rect_y       = 0.0;
+static bool gizmo_rect_pressed    = false;
+static bool gizmo_rect_active     = false;
+static f32  gizmo_rect_x          = 0.0;
+static f32  gizmo_rect_y          = 0.0;
+static i32  gizmo_last_click_uid  = -1;
+static f64  gizmo_last_click_time = 0.0;
 
 static void gizmo_rect_start() {
 	if (ops_tool_input_enabled()) {
@@ -187,6 +189,7 @@ static void gizmo_rect_start() {
 		gizmo_rect_x                  = mouse_x;
 		gizmo_rect_y                  = mouse_y;
 		render_gizmo_rect_undo_pushed = false;
+		render_gizmo_picked_uid       = -1;
 	}
 }
 
@@ -214,8 +217,10 @@ static void gizmo_rect_update() {
 		return;
 	}
 	if (g_context->tool != TOOL_TYPE_CURSOR || keyboard_started("escape")) {
-		gizmo_rect_pressed = false;
-		gizmo_rect_active  = false;
+		gizmo_rect_pressed    = false;
+		gizmo_rect_active     = false;
+		gizmo_last_click_uid  = -1;
+		gizmo_last_click_time = 0.0;
 		return;
 	}
 	if (mouse_down("left")) {
@@ -228,8 +233,29 @@ static void gizmo_rect_update() {
 
 	gizmo_rect_pressed = false;
 	if (!gizmo_rect_active) {
-		return; // Click, the mesh under the cursor was picked
+		// Click, the mesh under the cursor was picked
+		if (render_gizmo_picked_uid >= 0 && !keyboard_down("shift")) {
+			f64 now = sys_time();
+			if (render_gizmo_picked_uid == gizmo_last_click_uid && now - gizmo_last_click_time < 0.3 && g_context->paint_object != NULL &&
+			    g_context->paint_object->base->uid == render_gizmo_picked_uid) {
+				gizmo_last_click_uid  = -1;
+				gizmo_last_click_time = 0.0;
+				ui_base_show_mesh_nodes();
+			}
+			else {
+				gizmo_last_click_uid  = render_gizmo_picked_uid;
+				gizmo_last_click_time = now;
+			}
+		}
+		else {
+			gizmo_last_click_uid  = -1;
+			gizmo_last_click_time = 0.0;
+		}
+		render_gizmo_picked_uid = -1;
+		return;
 	}
+	gizmo_last_click_uid           = -1;
+	gizmo_last_click_time          = 0.0;
 	gizmo_rect_active              = false;
 	f32                    x0      = math_min(gizmo_rect_x, mouse_x);
 	f32                    y0      = math_min(gizmo_rect_y, mouse_y);
@@ -356,7 +382,7 @@ void render_gizmo_render_bones() {
 
 // Drawn over the scene, the gizmo is not part of scene_meshes
 void render_gizmo_draw() {
-	if (g_context->gizmo->visible) {
+	if (g_context->gizmo->visible && !g_context->capturing_screenshot) {
 		mesh_object_t *gizmo       = g_context->gizmo->ext;
 		_mesh_object_last_pipeline = NULL;
 		mesh_object_render(gizmo, render_path_base_own_scon(gizmo), _render_path_bind_params);
@@ -382,6 +408,8 @@ void render_gizmo_update() {
 		                      g_context->scale_z || g_context->rotate_x || g_context->rotate_y || g_context->rotate_z;
 		if (!rect_pressed && !gizmo_dragging && keyboard_started("escape") && ui_base_show && !ui_menu_show && !g_ui->is_typing && context_in_3d_view() &&
 		    !context_object_deselected()) {
+			gizmo_last_click_uid  = -1;
+			gizmo_last_click_time = 0.0;
 			history_object_select_begin();
 			tab_meshes_select_objects(any_array_create_from_raw((void *[]){}, 0));
 			history_object_select_end();
@@ -635,6 +663,8 @@ void render_gizmo_update() {
 
 	if (g_context->gizmo_started) {
 		g_context->pick_object_id = false;
+		gizmo_last_click_uid      = -1;
+		gizmo_last_click_time     = 0.0;
 	}
 
 	if (is_object && g_context->gizmo_started) {

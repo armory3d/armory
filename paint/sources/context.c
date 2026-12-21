@@ -27,11 +27,14 @@ void context_init() {
 	g_context->split_by                     = SPLIT_TYPE_OBJECT;
 	g_context->select_time                  = 0.0;
 	g_context->viewport_mode                = g_config->viewport_mode;
+	g_context->pathtrace_mode               = PATHTRACE_MODE_FAST;
 	g_context->hscale_was_changed           = false;
 	g_context->export_mesh_format           = MESH_FORMAT_OBJ;
 	g_context->export_mesh_index            = 0;
 	g_context->pack_assets_on_export        = true;
 	g_context->export_mesh_embed_textures   = false;
+	g_context->export_flipbook_grid         = 1;
+	g_context->export_flipbook_res          = 1;
 	g_context->pack_assets_on_save          = false;
 	g_context->paint_vec                    = (vec4_t){0.0, 0.0, 0.0, 1.0};
 	g_context->last_paint_x                 = -1.0;

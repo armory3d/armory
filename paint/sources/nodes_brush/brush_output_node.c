@@ -184,8 +184,8 @@ void brush_output_node_run() {
 	g_context->last_paint_x = g_context->paint_vec.x;
 	g_context->last_paint_y = g_context->paint_vec.y;
 
-	if (g_context->tool == TOOL_TYPE_PARTICLE) {
-		g_context->painted = 0; // Always paint particles
+	if (g_context->tool == TOOL_TYPE_PARTICLE || (picking_object && g_context->pick_object_id)) {
+		g_context->painted = 0; // Always paint particles and pick objects
 	}
 
 	if (g_context->painted == 0) {

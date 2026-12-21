@@ -4,7 +4,8 @@
 static bool ops_brush_clone_source_down = false;
 
 void ops_brush_update() {
-	bool paint_down = keymap_shortcut(any_map_get(g_keymap, "action_paint"), SHORTCUT_TYPE_DOWN);
+	bool paint_down = keymap_shortcut(any_map_get(g_keymap, "action_paint"), SHORTCUT_TYPE_DOWN) ||
+	                  (g_context->tool == TOOL_TYPE_CURSOR && keymap_shortcut(any_map_get(g_keymap, "action_paint"), SHORTCUT_TYPE_STARTED));
 
 	bool set_clone_source =
 	    g_context->tool == TOOL_TYPE_CLONE &&

@@ -20,6 +20,12 @@ void export_mesh_run(char *path, mesh_object_t_array_t *paint_objects) {
 	else if (g_context->export_mesh_format == MESH_FORMAT_ABC) {
 		export_abc_run(path, paint_objects);
 	}
+	else if (g_context->export_mesh_format == MESH_FORMAT_VDB) {
+		export_vdb_run(path, paint_objects);
+	}
+	else if (g_context->export_mesh_format == MESH_FORMAT_FLIPBOOK) {
+		export_flipbook_run(path, paint_objects);
+	}
 	else if (g_context->export_mesh_format == MESH_FORMAT_GLB) {
 #ifdef WITH_PLUGINS
 		export_glb_run(path, paint_objects, g_context->export_mesh_embed_textures ? export_texture_run_embed() : NULL);

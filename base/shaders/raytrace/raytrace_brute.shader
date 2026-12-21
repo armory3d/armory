@@ -1069,8 +1069,8 @@ float3 grain_color(float3 base, uint id) {
 
 #ifdef _VOLUMES
 const int   VOLUME_MAX          = 4;
-const int   VOLUME_STEPS        = 256;  // Most samples per segment
-const int   VOLUME_ITERS        = 384;  // Samples and skips of empty blocks per segment
+const int   VOLUME_STEPS        = 320;  // Most samples per segment
+const int   VOLUME_ITERS        = 512;  // Samples and skips of empty blocks per segment
 const float VOLUME_BLOCK        = 4.0;  // Cells per side of the blocks marked empty in blue, MESH_VOLUME_BLOCK
 const float VOLUME_DENSITY      = 3.0;  // Optical depth scale of the gas at full density
 const float FIRE_EMISSION_SCALE = 1000.0;
@@ -1095,6 +1095,35 @@ float4 vol_record(uint g, int row) {
 	return geometry_texture1(g, uint2(uint(row), uint(0)));
 }
 
+float get_comp4(float4 v, int idx) {
+	if (idx == 0) {
+		return v.x;
+	}
+	if (idx == 1) {
+		return v.y;
+	}
+	if (idx == 2) {
+		return v.z;
+	}
+	return v.w;
+}
+
+float4 set_comp4(float4 v, int idx, float val) {
+	if (idx == 0) {
+		v.x = val;
+	}
+	else if (idx == 1) {
+		v.y = val;
+	}
+	else if (idx == 2) {
+		v.z = val;
+	}
+	else {
+		v.w = val;
+	}
+	return v;
+}
+
 // Physically-based CIE 1931 -> Linear Rec.709 blackbody spectrum for wood/hydrocarbon flames (900K - 2600K)
 float3 fire_color(float heat) {
 	float h   = saturate(heat);
@@ -1114,7 +1143,13 @@ float4 volume_cell(uint g, int i, int j, int k, int nx, int ny, int tiles) {
 }
 
 float2 volume_trilinear(uint g, float3 q, int nx, int ny, int nz, int tiles) {
-	float3 p    = clamp(q - float3(0.5, 0.5, 0.5), float3(0.0, 0.0, 0.0), float3(float(nx) - 1.001, float(ny) - 1.001, float(nz) - 1.001));
+	float fnx = float(nx);
+	float fny = float(ny);
+	float fnz = float(nz);
+	if (q.x <= 0.0 || q.y <= 0.0 || q.z < 0.0 || q.x >= fnx || q.y >= fny || q.z >= fnz) {
+		return float2(0.0, 0.0);
+	}
+	float3 p    = clamp(q - float3(0.5, 0.5, 0.5), float3(0.0, 0.0, 0.0), float3(fnx - 1.001, fny - 1.001, fnz - 1.001));
 	int    i0   = int(p.x);
 	int    j0   = int(p.y);
 	int    k0   = int(p.z);
@@ -1134,7 +1169,11 @@ float2 volume_trilinear(uint g, float3 q, int nx, int ny, int nz, int tiles) {
 	float2 c10  = lerp(c010, c110, f.x);
 	float2 c01  = lerp(c001, c101, f.x);
 	float2 c11  = lerp(c011, c111, f.x);
-	return lerp(lerp(c00, c10, f.y), lerp(c01, c11, f.y), f.z);
+	float2 val  = lerp(lerp(c00, c10, f.y), lerp(c01, c11, f.y), f.z);
+	// Soft fade over outermost cells at open domain walls (keep z=0 floor intact)
+	float ef = smoothstep(0.0, 1.5, q.x) * smoothstep(0.0, 1.5, fnx - q.x) * smoothstep(0.0, 1.5, q.y) * smoothstep(0.0, 1.5, fny - q.y) *
+	           smoothstep(0.0, 1.5, fnz - q.z);
+	return val * ef;
 }
 
 float vol_hash3(int3 p) {
@@ -1160,6 +1199,82 @@ float vol_noise3(float3 p) {
 	float  c01  = lerp(c001, c101, u.x);
 	float  c11  = lerp(c011, c111, u.x);
 	return lerp(lerp(c00, c10, u.y), lerp(c01, c11, u.y), u.z);
+}
+
+// Smooth trilinear smoke density with sub-voxel billowing turbulence on fine rays
+float volume_sample_smoke(uint g, float3 q, int nx, int ny, int nz, int tiles, float sim_time, bool fine) {
+	float dens = volume_trilinear(g, q, nx, ny, nz, tiles).y;
+	if (!fine || dens <= 0.001) {
+		return dens;
+	}
+	float3 np   = float3(q.x * 0.28, q.y * 0.28, q.z * 0.28 - sim_time * 0.35);
+	float  wx   = vol_noise3(np + float3(3.1, 7.4, 1.9)) - 0.5;
+	float  wy   = vol_noise3(np + float3(11.7, 2.3, 9.2)) - 0.5;
+	float  wz   = vol_noise3(np + float3(5.8, 13.1, 4.6)) - 0.5;
+	float3 np2  = np * 2.15 + float3(17.2, 5.1, 3.8);
+	wx          = wx + (vol_noise3(np2) - 0.5) * 0.45;
+	wy          = wy + (vol_noise3(np2 + float3(6.4, 21.9, 12.1)) - 0.5) * 0.45;
+	wz          = wz + (vol_noise3(np2 + float3(13.1, 4.7, 19.5)) - 0.5) * 0.45;
+	float  wamp = 0.85 * smoothstep(0.0, 1.5, q.z);
+	float  wd   = volume_trilinear(g, q + float3(wx * wamp, wy * wamp, wz * wamp), nx, ny, nz, tiles).y;
+	if (wd > 0.001) {
+		float bn = vol_noise3(np * 2.1 + float3(29.3, 11.7, 4.1)) * 0.65 + vol_noise3(np * 4.3 + float3(7.1, 23.9, 15.3)) * 0.35;
+		wd       = wd * lerp(0.75, 1.25, bn);
+	}
+	return wd;
+}
+
+// Smooth trilinear fire + smoke with vertically-stretched turbulent flame filaments on fine rays
+float2 volume_sample_fire(uint g, float3 q, int nx, int ny, int nz, int tiles, float sim_time, bool fine) {
+	float2 raw   = volume_trilinear(g, q, nx, ny, nz, tiles);
+	float  flame = raw.x;
+	float  dens  = raw.y;
+	if (fine && (flame > 0.01 || dens > 0.01)) {
+		float3 np   = float3(q.x * 0.24, q.y * 0.24, q.z * 0.10 - sim_time * 3.6);
+		float  wx   = vol_noise3(np + float3(3.1, 7.4, 1.9)) - 0.5;
+		float  wy   = vol_noise3(np + float3(11.7, 2.3, 9.2)) - 0.5;
+		float  wz   = vol_noise3(np + float3(5.8, 13.1, 4.6)) - 0.5;
+		float3 np2  = float3(q.x * 0.54, q.y * 0.54, q.z * 0.22 - sim_time * 5.8);
+		wx          = wx + (vol_noise3(np2 + float3(17.2, 5.1, 3.8)) - 0.5) * 0.50;
+		wy          = wy + (vol_noise3(np2 + float3(6.4, 21.9, 12.1)) - 0.5) * 0.50;
+		float  wamp = 2.8 * (0.35 + 0.65 * (1.0 - saturate(flame)));
+		float2 fd   = volume_trilinear(g, q + float3(wx * wamp, wy * wamp, wz * wamp * 0.50), nx, ny, nz, tiles);
+		flame       = fd.x;
+		dens        = fd.y;
+		if (flame > FIRE_LEVEL * 0.5) {
+			float n1     = vol_noise3(np2 + float3(19.3, 4.7, 0.0));
+			float n2     = vol_noise3(float3(q.x * 1.15, q.y * 1.15, q.z * 0.38 - sim_time * 8.0) + float3(27.1, 14.2, 8.3));
+			float n3     = vol_noise3(float3(q.x * 2.35, q.y * 2.35, q.z * 0.72 - sim_time * 11.0) + float3(3.7, 31.4, 15.9));
+			float r1     = 1.0 - abs(n1 * 2.0 - 1.0);
+			float r2     = 1.0 - abs(n2 * 2.0 - 1.0);
+			float r3     = 1.0 - abs(n3 * 2.0 - 1.0);
+			float streak = r1 * r1 * 0.32 + r2 * r2 * 0.44 + r3 * r3 * 0.24;
+			float detail = 0.26 + 1.32 * (n1 * 0.24 + streak * 0.76);
+			float edge   = saturate((flame - 0.025) / 0.32);
+			flame        = max(0.0, flame * detail - 0.14 * (1.0 - edge) * (1.0 - n1));
+		}
+		if (dens > 0.01) {
+			float sn1 = vol_noise3(np * 1.7 + float3(41.2, 9.5, 0.0));
+			float sn2 = vol_noise3(np2 * 1.9 + float3(13.8, 29.1, 0.0));
+			float sn  = sn1 * 0.65 + sn2 * 0.35;
+			dens      = max(0.0, dens * (0.45 + 0.90 * sn) - 0.05);
+		}
+	}
+	return float2(flame, dens);
+}
+
+// Distance to exit an empty 4x4x4 block starting from q_b, or -1 if the block is non-empty
+float volume_empty_exit(uint g, float3 q_b, float3 inv_w, float3 toward_block, float inv_block, float cell, int nx, int ny, int nz, int tiles) {
+	int    i = clamp_int(int(floor(q_b.x)), 0, nx - 1);
+	int    j = clamp_int(int(floor(q_b.y)), 0, ny - 1);
+	int    k = clamp_int(int(floor(q_b.z)), 0, nz - 1);
+	float4 c = volume_cell(g, i, j, k, nx, ny, tiles);
+	if (c.b <= 0.5) {
+		return -1.0;
+	}
+	float3 lo = floor(q_b * inv_block) * VOLUME_BLOCK;
+	float3 ex = (lo + toward_block - q_b) * inv_w;
+	return max(min(min(ex.x, ex.y), ex.z), 0.0) + cell * 0.01;
 }
 
 struct volume_path {
@@ -1191,34 +1306,47 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 	float3 toward_block = toward * VOLUME_BLOCK;
 	float  inv_block    = 1.0 / VOLUME_BLOCK;
 	int    count        = int(constant_buffer.params1.y);
-	int    passed       = 0;
-	float  tau          = 0.0;
-	for (int n = 0; n < count; n += 1) {
-		// Nearest volume left
-		int   v     = -1;
-		float enter = seg;
-		float leave = 0.0;
-		for (int u = 0; u < count; u += 1) {
-			if (((passed >> u) & 1) == 0) {
-				uint   gu  = vol_geometry(u);
-				float3 ta  = (vol_record(gu, 3).xyz - o) * inv;
-				float3 tb  = (vol_record(gu, 4).xyz - o) * inv;
-				float3 tmn = min(ta, tb);
-				float3 tmx = max(ta, tb);
-				float  en  = max(max(tmn.x, tmn.y), max(tmn.z, 0.0));
-				float  le  = min(min(tmx.x, tmx.y), min(tmx.z, seg));
-				if (en < le && en < enter) {
-					v     = u;
-					enter = en;
-					leave = le;
-				}
+
+	// Intersect all volumes up front so overlapping volumes can be marched jointly without AABB seams
+	float4 v_en      = float4(1000000.0, 1000000.0, 1000000.0, 1000000.0);
+	float4 v_le      = float4(-1.0, -1.0, -1.0, -1.0);
+	int    hit_count = 0;
+	int    first_v   = -1;
+	float  t_start   = seg;
+	float  t_end     = 0.0;
+	float  min_cell  = 1000000.0;
+	for (int u = 0; u < count; u += 1) {
+		uint   gu  = vol_geometry(u);
+		float3 ta  = (vol_record(gu, 3).xyz - o) * inv;
+		float3 tb  = (vol_record(gu, 4).xyz - o) * inv;
+		float3 tmn = min(ta, tb);
+		float3 tmx = max(ta, tb);
+		float  en  = max(max(tmn.x, tmn.y), max(tmn.z, 0.0));
+		float  le  = min(min(tmx.x, tmx.y), min(tmx.z, seg));
+		if (en < le) {
+			v_en      = set_comp4(v_en, u, en);
+			v_le      = set_comp4(v_le, u, le);
+			hit_count = hit_count + 1;
+			if (first_v < 0) {
+				first_v = u;
 			}
+			t_start  = min(t_start, en);
+			t_end    = max(t_end, le);
+			min_cell = min(min_cell, vol_record(gu, 0).w);
 		}
-		if (v < 0) {
-			return res;
-		}
-		passed           = passed + (1 << v);
-		uint   g         = vol_geometry(v);
+	}
+	if (hit_count == 0) {
+		return res;
+	}
+
+	bool  fine = !shadow && step_cells <= 1.25;
+	float tau  = 0.0;
+
+	// Fast single-volume path
+	if (hit_count == 1) {
+		uint   g         = vol_geometry(first_v);
+		float  enter     = get_comp4(v_en, first_v);
+		float  leave     = get_comp4(v_le, first_v);
 		float4 grid      = vol_record(g, 0);
 		float4 cells     = vol_record(g, 1);
 		float4 smoke     = vol_record(g, 2);
@@ -1228,65 +1356,53 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 		int    ny        = int(cells.y);
 		int    nz        = int(cells.z);
 		int    tiles     = int(geometry_texture0_size(g).x) / nx;
-		float3 absorb    = log(max(smoke.xyz, float3(0.001, 0.001, 0.001))) * VOLUME_DENSITY; // Per unit of density and distance
+		float3 absorb    = log(max(smoke.xyz, float3(0.001, 0.001, 0.001))) * VOLUME_DENSITY;
 		float  scatter   = smoke.w * VOLUME_DENSITY;
 		if (shadow) {
 			absorb = absorb - scatter;
 		}
 		float  inv_cell = 1.0 / grid.w;
 		float3 q0       = (o - grid.xyz) * inv_cell;
-		float3 dq       = d * inv_cell; // Cells per unit of distance
+		float3 dq       = d * inv_cell;
 		float3 inv_w    = grid.w * inv;
 		bool   has_glow = !shadow && glow_unit > 0.0;
-		bool   fine     = !shadow && step_cells <= 1.25;
 		float  fire_ext = 1.6 / max(grid.w * float(min(nx, ny)) * 0.33, 0.05);
 		float  od       = 0.0;
-		float  tr_max   = max(max(res.trans.x, res.trans.y), res.trans.z);
 		float  ab_max   = min(max(max(absorb.x, absorb.y), absorb.z), 0.0 - 0.000001);
-		float  od_limit = log(0.002 / max(tr_max, 0.000001)) / ab_max;
+		float  od_limit = log(0.002) / ab_max;
 
-		// Cells apart, fewer for long segments, the jitter evens the steps out over the samples
 		float dt = grid.w * step_cells;
 		if (leave - enter > dt * float(VOLUME_STEPS)) {
 			dt = (leave - enter) / float(VOLUME_STEPS);
 		}
-		float tb = enter; // Start of the interval the next sample stands for
+		float tb = enter;
 		for (int s = 0; s < VOLUME_ITERS && tb < leave; s += 1) {
-			float  t  = tb + jitter * dt;
-			float3 q  = q0 + dq * t;
-			int    i  = clamp_int(int(floor(q.x)), 0, nx - 1);
-			int    j  = clamp_int(int(floor(q.y)), 0, ny - 1);
-			int    k  = clamp_int(int(floor(q.z)), 0, nz - 1);
-			float4 c  = volume_cell(g, i, j, k, nx, ny, tiles);
-			if (c.b > 0.5) {
-				// Empty block, gas free a cell around it too, on to where the ray leaves it
-				float3 lo = floor(float3(float(i), float(j), float(k)) * inv_block) * VOLUME_BLOCK;
-				float3 ex = (lo + toward_block - q) * inv_w;
-				tb        = t + max(min(min(ex.x, ex.y), ex.z), 0.0) + grid.w * 0.01;
+			float3 q_b  = q0 + dq * tb;
+			float  skip = volume_empty_exit(g, q_b, inv_w, toward_block, inv_block, grid.w, nx, ny, nz, tiles);
+			if (skip >= 0.0) {
+				tb = tb + skip;
+				continue;
 			}
-			else if (!has_glow) {
-				// Smoke or shadow ray: accumulate optical depth linearly, single exp() at exit/scatter
-				float dens = c.g;
-				if (fine && dens > 0.005) {
-					float2 fd = volume_trilinear(g, q, nx, ny, nz, tiles);
-					dens      = fd.y;
-				}
-				float step_h = dt;
-				if (dens < 0.05) {
-					step_h = dt * 2.0;
-				}
+			float  step_h = min(dt, leave - tb);
+			float  t      = tb + jitter * step_h;
+			float3 q      = q0 + dq * t;
+			if (!has_glow) {
+				float dens = volume_sample_smoke(g, q, nx, ny, nz, tiles, sim_time, fine);
 				if (dens > 0.0) {
 					float dh = dens * step_h;
 					if (!shadow) {
-						tau += scatter * dh;
-						if (tau >= tau_target) {
-							if (od > 0.0) {
-								res.trans = res.trans * exp(absorb * od);
+						float sc_d = scatter * dens;
+						if (tau + sc_d * step_h >= tau_target) {
+							float part = clamp((tau_target - tau) / max(sc_d, 0.000001), 0.0, step_h);
+							float od_f = od + dens * part;
+							if (od_f > 0.0) {
+								res.trans = res.trans * exp(absorb * od_f);
 							}
-							res.t     = t;
+							res.t     = tb + part;
 							res.state = 1;
 							return res;
 						}
+						tau += sc_d * step_h;
 					}
 					od += dh;
 					if (od >= od_limit) {
@@ -1294,75 +1410,30 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 						return res;
 					}
 				}
-				tb += step_h;
 			}
 			else {
-				float flame = c.r;
-				float dens  = c.g;
-				if (fine) {
-					float2 raw = volume_trilinear(g, q, nx, ny, nz, tiles);
-					flame      = raw.x;
-					dens       = raw.y;
-					if (flame > 0.01 || dens > 0.01) {
-						// Vertically-stretched upward-advected multi-scale turbulent detail for silky flame filaments & tendrils
-						float3 np   = float3(q.x * 0.24, q.y * 0.24, q.z * 0.10 - sim_time * 3.6);
-						float  wx   = vol_noise3(np + float3(3.1, 7.4, 1.9)) - 0.5;
-						float  wy   = vol_noise3(np + float3(11.7, 2.3, 9.2)) - 0.5;
-						float  wz   = vol_noise3(np + float3(5.8, 13.1, 4.6)) - 0.5;
-						// Second finer warp octave for crisp curling licks at flame edges
-						float3 np2  = float3(q.x * 0.54, q.y * 0.54, q.z * 0.22 - sim_time * 5.8);
-						wx          = wx + (vol_noise3(np2 + float3(17.2, 5.1, 3.8)) - 0.5) * 0.50;
-						wy          = wy + (vol_noise3(np2 + float3(6.4, 21.9, 12.1)) - 0.5) * 0.50;
-						float  wamp = 2.8 * (0.35 + 0.65 * (1.0 - saturate(flame)));
-						float2 fd   = volume_trilinear(g, q + float3(wx * wamp, wy * wamp, wz * wamp * 0.50), nx, ny, nz, tiles);
-						flame       = fd.x;
-						dens        = fd.y;
-						if (flame > FIRE_LEVEL * 0.5) {
-							// 3-octave silky vertical flame streaks + high-contrast ridged incandescent veins
-							float n1     = vol_noise3(np2 + float3(19.3, 4.7, 0.0));
-							float n2     = vol_noise3(float3(q.x * 1.15, q.y * 1.15, q.z * 0.38 - sim_time * 8.0) + float3(27.1, 14.2, 8.3));
-							float n3     = vol_noise3(float3(q.x * 2.35, q.y * 2.35, q.z * 0.72 - sim_time * 11.0) + float3(3.7, 31.4, 15.9));
-							float r1     = 1.0 - abs(n1 * 2.0 - 1.0);
-							float r2     = 1.0 - abs(n2 * 2.0 - 1.0);
-							float r3     = 1.0 - abs(n3 * 2.0 - 1.0);
-							float streak = r1 * r1 * 0.32 + r2 * r2 * 0.44 + r3 * r3 * 0.24;
-							// High-contrast vertical veins right into the core + feathered wispy edges
-							float detail = 0.26 + 1.32 * (n1 * 0.24 + streak * 0.76);
-							float edge   = saturate((flame - 0.025) / 0.32);
-							flame        = max(0.0, flame * detail - 0.14 * (1.0 - edge) * (1.0 - n1));
-						}
-						if (dens > 0.01) {
-							float sn1 = vol_noise3(np * 1.7 + float3(41.2, 9.5, 0.0));
-							float sn2 = vol_noise3(np2 * 1.9 + float3(13.8, 29.1, 0.0));
-							float sn  = sn1 * 0.65 + sn2 * 0.35;
-							dens      = max(0.0, dens * (0.45 + 0.90 * sn) - 0.05);
-						}
-					}
-				}
-				float3 glow = float3(0.0, 0.0, 0.0);
-				float  f_od = 0.0;
+				float2 fd    = volume_sample_fire(g, q, nx, ny, nz, tiles, sim_time, fine);
+				float  flame = fd.x;
+				float  dens  = fd.y;
+				float3 glow  = float3(0.0, 0.0, 0.0);
+				float  f_od  = 0.0;
 				if (flame > FIRE_LEVEL) {
-					// Wide dynamic range temperature ramp: crimson wisps -> fiery orange folds -> golden ribs -> white-hot veins
 					float heat = saturate(pow((flame - FIRE_LEVEL) / (0.94 - FIRE_LEVEL), 0.78));
 					glow       = fire_color(heat) * glow_unit;
-					// Quadratic self-extinction: outer wisps stay luminous & translucent, dense core has layered 3D depth
 					f_od       = flame * flame * fire_ext;
 				}
-				// Thin empty region steps faster
-				float step_h = dt;
-				if (flame <= FIRE_LEVEL && dens < 0.03) {
-					step_h = dt * 2.0;
-				}
-				// Glow of the step, dimmed by the gas before it
 				res.emission += res.trans * glow * step_h;
 				if (dens > 0.0 || f_od > 0.0) {
 					if (dens > 0.0) {
-						tau += scatter * dens * step_h;
-						if (tau >= tau_target) {
-							res.t     = t;
-							res.state = 1;
+						float sc_d = scatter * dens;
+						if (tau + sc_d * step_h >= tau_target) {
+							float part = clamp((tau_target - tau) / max(sc_d, 0.000001), 0.0, step_h);
+							res.trans  = res.trans * exp(absorb * (dens * part) - float3(f_od * part, f_od * part, f_od * part));
+							res.t      = tb + part;
+							res.state  = 1;
 							return res;
 						}
+						tau += sc_d * step_h;
 					}
 					float3 ext = absorb * (dens * step_h) - float3(f_od * step_h, f_od * step_h, f_od * step_h);
 					res.trans  = res.trans * exp(ext);
@@ -1371,12 +1442,126 @@ volume_path volume_march(float3 o, float3 d, float seg, float tau_target, float 
 						return res;
 					}
 				}
-				tb += step_h;
 			}
+			tb += step_h;
 		}
 		if (!has_glow && od > 0.0) {
 			res.trans = res.trans * exp(absorb * od);
 		}
+		return res;
+	}
+
+	// Simultaneous multi-volume march (order-independent mixture for overlapping smoke/fire volumes)
+	float dt = min_cell * step_cells;
+	if (t_end - t_start > dt * float(VOLUME_STEPS)) {
+		dt = (t_end - t_start) / float(VOLUME_STEPS);
+	}
+	float tb = t_start;
+	for (int s = 0; s < VOLUME_ITERS && tb < t_end; s += 1) {
+		bool  any_cov   = false;
+		bool  all_empty = true;
+		float min_skip  = t_end;
+		for (int u = 0; u < count; u += 1) {
+			float en_u = get_comp4(v_en, u);
+			float le_u = get_comp4(v_le, u);
+			if (en_u >= le_u) {
+				continue;
+			}
+			if (en_u > tb && en_u < min_skip) {
+				min_skip = en_u;
+			}
+			if (tb >= en_u && tb < le_u) {
+				any_cov      = true;
+				uint   gu    = vol_geometry(u);
+				float4 grid  = vol_record(gu, 0);
+				float4 cells = vol_record(gu, 1);
+				int    nx    = int(cells.x);
+				int    ny    = int(cells.y);
+				int    nz    = int(cells.z);
+				int    tiles = int(geometry_texture0_size(gu).x) / nx;
+				float3 q_b   = (o + d * tb - grid.xyz) / grid.w;
+				float  skip  = volume_empty_exit(gu, q_b, grid.w * inv, toward_block, inv_block, grid.w, nx, ny, nz, tiles);
+				if (skip >= 0.0) {
+					min_skip = min(min_skip, min(tb + skip, le_u));
+				}
+				else {
+					all_empty = false;
+				}
+			}
+		}
+		if (!any_cov || all_empty) {
+			tb = max(min_skip, tb + min_cell * 0.01);
+			continue;
+		}
+		float  step_h     = min(dt, t_end - tb);
+		float  t          = tb + jitter * step_h;
+		float  step_sc    = 0.0;
+		float3 step_ab    = float3(0.0, 0.0, 0.0);
+		float3 step_emit  = float3(0.0, 0.0, 0.0);
+		for (int u = 0; u < count; u += 1) {
+			float en_u = get_comp4(v_en, u);
+			float le_u = get_comp4(v_le, u);
+			if (t < en_u || t > le_u) {
+				continue;
+			}
+			uint   gu        = vol_geometry(u);
+			float4 grid      = vol_record(gu, 0);
+			float4 cells     = vol_record(gu, 1);
+			float4 smoke     = vol_record(gu, 2);
+			float  glow_unit = vol_record(gu, 3).w;
+			float  sim_time  = vol_record(gu, 4).w;
+			int    nx        = int(cells.x);
+			int    ny        = int(cells.y);
+			int    nz        = int(cells.z);
+			int    tiles     = int(geometry_texture0_size(gu).x) / nx;
+			float3 q         = (o + d * t - grid.xyz) / grid.w;
+			float3 absorb    = log(max(smoke.xyz, float3(0.001, 0.001, 0.001))) * VOLUME_DENSITY;
+			float  scatter   = smoke.w * VOLUME_DENSITY;
+			if (shadow) {
+				absorb = absorb - scatter;
+			}
+			bool has_glow = !shadow && glow_unit > 0.0;
+			if (!has_glow) {
+				float dens = volume_sample_smoke(gu, q, nx, ny, nz, tiles, sim_time, fine);
+				if (dens > 0.0) {
+					step_sc = step_sc + scatter * dens;
+					step_ab = step_ab + absorb * dens;
+				}
+			}
+			else {
+				float2 fd    = volume_sample_fire(gu, q, nx, ny, nz, tiles, sim_time, fine);
+				float  flame = fd.x;
+				float  dens  = fd.y;
+				if (flame > FIRE_LEVEL) {
+					float fire_ext = 1.6 / max(grid.w * float(min(nx, ny)) * 0.33, 0.05);
+					float heat     = saturate(pow((flame - FIRE_LEVEL) / (0.94 - FIRE_LEVEL), 0.78));
+					float f_od     = flame * flame * fire_ext;
+					step_emit      = step_emit + fire_color(heat) * glow_unit;
+					step_ab        = step_ab - float3(f_od, f_od, f_od);
+				}
+				if (dens > 0.0) {
+					step_sc = step_sc + scatter * dens;
+					step_ab = step_ab + absorb * dens;
+				}
+			}
+		}
+		res.emission += res.trans * step_emit * step_h;
+		if (step_sc > 0.0 || min(min(step_ab.x, step_ab.y), step_ab.z) < 0.0) {
+			if (!shadow && step_sc > 0.0 && tau + step_sc * step_h >= tau_target) {
+				float part = clamp((tau_target - tau) / max(step_sc, 0.000001), 0.0, step_h);
+				res.trans  = res.trans * exp(step_ab * part);
+				res.t      = tb + part;
+				res.state  = 1;
+				return res;
+			}
+			tau += step_sc * step_h;
+			res.trans = res.trans * exp(step_ab * step_h);
+			if (max(max(res.trans.x, res.trans.y), res.trans.z) < 0.002) {
+				res.state = 2;
+				return res;
+			}
+		}
+		tb += step_h;
 	}
 	return res;
 }
@@ -1513,7 +1698,7 @@ float3 gas_transmittance(float3 origin, float3 dir, uint2 px, int sample_index, 
 	if (has_volumes) {
 		uint        seed   = pixel_hash(px, sample_index, seed_dim);
 		float       jitter = hash_unorm(hash_u32(seed ^ uint(1640531527)));
-		volume_path vp     = volume_march(origin, dir, 100.0, 1000000.0, jitter, 4.0, seed, true);
+		volume_path vp     = volume_march(origin, dir, 100.0, 1000000.0, jitter, 2.0, seed, true);
 		tr                 = vp.trans;
 	}
 #endif
@@ -2525,8 +2710,8 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 					float  vref = clamp(bm * bm * 1.05, 0.004, 1.8);
 					float3 vv   = float3(clamp(bmr * bmr * 1.05, 0.003, 1.8), max(vref * 0.25, 0.003), min(vref * 4.0, 2.4));
 					float3 iv   = float3(1.0, 1.0, 1.0) / vv;
-					float3 e2   = exp(-2.0 * iv);
-					float3 mn   = iv / max(float3(1.0, 1.0, 1.0) - e2, float3(0.00001, 0.00001, 0.00001));
+					float3 e2v  = exp(-2.0 * iv);
+					float3 mn   = iv / max(float3(1.0, 1.0, 1.0) - e2v, float3(0.00001, 0.00001, 0.00001));
 					float  sw   = clamp((0.18 * bn + 0.72 * bn * bn) * 0.65, 0.08, 1.5);
 					float2 ts   = float2(sw, sw * 2.2);
 					float2 its  = float2(1.0, 1.0) / ts;
@@ -2580,19 +2765,19 @@ float3 trace_samples(uint2 px, uint2 dim, int base_sample, int total_samples, in
 					float phi = 0.0;
 					float pa  = 0.0;
 					if (sel < w_p.x) {
-						sti      = hair_sample_sin_ti(cs0.x, cs0.y, vv.x, e2.x, u1, u2);
+						sti      = hair_sample_sin_ti(cs0.x, cs0.y, vv.x, e2v.x, u1, u2);
 						float sp = clamp(2.0 * u3 - 1.0, -0.9999, 0.9999);
 						phi      = 2.0 * atan2(sp, sqrt(max(1.0 - sp * sp, 0.0)));
 						pa       = abs(phi);
 					}
 					else if (sel < w_p.x + w_p.y) {
-						sti      = hair_sample_sin_ti(cs0.z, cs0.w, vv.y, e2.y, u1, u2);
+						sti      = hair_sample_sin_ti(cs0.z, cs0.w, vv.y, e2v.y, u1, u2);
 						float dp = hair_sample_tlog(u3, ts.x, tk.x);
 						phi      = PI - dp;
 						pa       = PI - abs(dp);
 					}
 					else {
-						sti = hair_sample_sin_ti(cs2.x, cs2.y, vv.z, e2.z, u1, u2);
+						sti = hair_sample_sin_ti(cs2.x, cs2.y, vv.z, e2v.z, u1, u2);
 						phi = hair_sample_tlog(u3, ts.y, tk.y);
 						pa  = abs(phi);
 					}

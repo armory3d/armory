@@ -903,19 +903,31 @@ void gpu_raytrace_pipeline_init(gpu_raytrace_pipeline_t *pipeline, void *shader,
 		return;
 	constant_buf = constant_buffer;
 
+	if (shader == NULL || ray_shader_size <= 0) {
+		_raytracing_pipeline = nil;
+		return;
+	}
+
 	NSError       *error   = nil;
 	id<MTLLibrary> library = [device newLibraryWithSource:[[NSString alloc] initWithBytes:shader length:ray_shader_size encoding:NSUTF8StringEncoding]
 	                                              options:nil
 	                                                error:&error];
 	if (library == nil) {
 		iron_error("%s", error.localizedDescription.UTF8String);
+		_raytracing_pipeline = nil;
+		return;
 	}
 
 	MTLComputePipelineDescriptor *descriptor                   = [[MTLComputePipelineDescriptor alloc] init];
 	descriptor.computeFunction                                 = [library newFunctionWithName:@"raytrace"];
 	descriptor.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
 	_raytracing_pipeline = [device newComputePipelineStateWithDescriptor:descriptor options:0 reflection:nil error:&error];
-	_semaphore           = dispatch_semaphore_create(2);
+	if (_raytracing_pipeline == nil) {
+		iron_error("%s", error.localizedDescription.UTF8String);
+	}
+	if (_semaphore == nil) {
+		_semaphore = dispatch_semaphore_create(2);
+	}
 }
 
 void gpu_raytrace_pipeline_destroy(gpu_raytrace_pipeline_t *pipeline) {}
@@ -1223,7 +1235,7 @@ void gpu_raytrace_dispatch_rays() {
 	id<MTLDevice> device = get_metal_device();
 	if (!device.supportsRaytracing)
 		return;
-	if (_instance_accel == nil || _instance_data == nil)
+	if (_instance_accel == nil || _instance_data == nil || _raytracing_pipeline == nil)
 		return;
 	dispatch_semaphore_wait(_semaphore, DISPATCH_TIME_FOREVER);
 
