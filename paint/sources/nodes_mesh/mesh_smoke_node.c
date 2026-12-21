@@ -50,13 +50,13 @@ void mesh_volume_set(i32 uid, physics_sim_t *grid, u8 *density, u8 *flame, f32 e
 				if (f == 0 && d == 0) {
 					continue;
 				}
-				// Blocks this cell or its neighbors fall in
+				// Blocks this cell or its neighbors (2-cell margin for trilinear + sub-voxel warp) fall in
 				i32 p[3] = {i, j, k}, b0[3], b1[3];
 				for (i32 a = 0; a < 3; ++a) {
 					lo[a] = p[a] < lo[a] ? p[a] : lo[a];
 					hi[a] = p[a] > hi[a] ? p[a] : hi[a];
-					b0[a] = (p[a] > 0 ? p[a] - 1 : 0) / MESH_VOLUME_BLOCK;
-					b1[a] = (p[a] + 1 < n[a] ? p[a] + 1 : p[a]) / MESH_VOLUME_BLOCK;
+					b0[a] = (p[a] > 2 ? p[a] - 2 : 0) / MESH_VOLUME_BLOCK;
+					b1[a] = (p[a] + 2 < n[a] ? p[a] + 2 : n[a] - 1) / MESH_VOLUME_BLOCK;
 				}
 				for (i32 bk = b0[2]; bk <= b1[2]; ++bk) {
 					for (i32 bj = b0[1]; bj <= b1[1]; ++bj) {
@@ -79,11 +79,11 @@ void mesh_volume_set(i32 uid, physics_sim_t *grid, u8 *density, u8 *flame, f32 e
 	}
 	free(used);
 
-	// A cell of margin, filtering reaches half a cell past the last one holding gas
+	// Two cells of margin so trilinear filtering and sub-voxel warp never clip at the box or empty blocks
 	for (i32 a = 0; a < 3; ++a) {
 		v->n[a]       = n[a];
-		v->box_min[a] = grid->min[a] + (lo[a] > 0 ? lo[a] - 1 : 0) * grid->cell;
-		v->box_max[a] = grid->min[a] + (hi[a] + 1 < n[a] ? hi[a] + 2 : n[a]) * grid->cell;
+		v->box_min[a] = grid->min[a] + (lo[a] > 2 ? lo[a] - 2 : 0) * grid->cell;
+		v->box_max[a] = grid->min[a] + (hi[a] + 2 < n[a] ? hi[a] + 3 : n[a]) * grid->cell;
 		if (hi[a] < 0) {
 			v->box_min[a] = 1.0f;
 			v->box_max[a] = -1.0f;
