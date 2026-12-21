@@ -661,6 +661,8 @@ static void tab_timeline_save_mesh_to_keyframes(i32 frame) {
 	}
 }
 
+static f32 tab_timeline_mesh_last_frame = -10.0f;
+
 static void tab_timeline_load_mesh_keyframes(float frame_f, bool camera_only, f64 nested_frame) {
 	if (!camera_only)
 		tab_timeline_nested_frame = nested_frame;
@@ -669,11 +671,10 @@ static void tab_timeline_load_mesh_keyframes(float frame_f, bool camera_only, f6
 	i32  frame_i = (i32)frame_f;
 
 	// Stepping forward by up to a frame or two moves colliders with a velocity, other jumps place them
-	static f32 last_frame = -1.0f;
-	f32        step       = frame_f - last_frame;
-	f32        move_dt    = !camera_only && step > 0.0f && step <= 2.0f ? step / (f32)tab_timeline_get_frame_rate() : 0.0f;
+	f32 step    = frame_f - tab_timeline_mesh_last_frame;
+	f32 move_dt = !camera_only && step > 0.0f && step <= 2.0f ? step / (f32)tab_timeline_get_frame_rate() : 0.0f;
 	if (!camera_only) {
-		last_frame = frame_f;
+		tab_timeline_mesh_last_frame = frame_f;
 	}
 	for (i32 mi = TAB_TIMELINE_CAMERA; mi < (camera_only ? 0 : (i32)g_project->_->paint_objects->length); mi++) {
 		if (!tab_timeline_mesh_in_edit(mi) || tab_timeline_skip_mesh(mi)) {
@@ -723,6 +724,10 @@ void tab_timeline_pose_meshes(f32 frame) {
 		return;
 	}
 	tab_timeline_posing = true;
+	if (frame > 0.0f && fabsf(tab_timeline_mesh_last_frame - (frame - 1.0f)) > 1e-4f) {
+		tab_timeline_mesh_last_frame = -10.0f;
+		tab_timeline_load_mesh_keyframes(frame - 1.0f, false, frame - 1.0f);
+	}
 	tab_timeline_load_mesh_keyframes(frame, false, frame);
 	tab_timeline_posing = false;
 }
@@ -1864,10 +1869,6 @@ void tab_timeline_update() {
 
 	tab_timeline_selected_frame = frame_i;
 
-	if (tab_timeline_mesh_keyframes != NULL) {
-		tab_timeline_load_mesh_keyframes(frame_f, false, playback_frame);
-	}
-
 	if (frame_i != tab_timeline_last_frame) {
 		tab_timeline_last_frame = frame_i;
 		if (!base_player) {
@@ -1883,6 +1884,9 @@ void tab_timeline_update() {
 		tab_timeline_tween_from_keyframes(frame_f);
 	}
 	sim_world_update();
+	if (tab_timeline_mesh_keyframes != NULL) {
+		tab_timeline_load_mesh_keyframes(frame_f, false, playback_frame);
+	}
 	nodes_mesh_frame_changed();
 	nodes_mesh_refresh();
 }
