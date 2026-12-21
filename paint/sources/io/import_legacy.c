@@ -327,12 +327,16 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 	return project;
 }
 
+project_t *import_arm_from_version_25(any_map_t *old) {
+	return import_arm_from_map_to_arm(old);
+}
+
 project_t *import_arm_from_version_24(any_map_t *old) {
 	armpack_map_set_i32(old, "pathtrace_mode", PATHTRACE_MODE_FAST);
 	armpack_map_set_f32(old, "fog_density", 0.0);
 	armpack_map_set_i32(old, "fog_color", (i32)0xffffffff);
 	armpack_map_set_f32(old, "camera_dof", 0.0);
-	return import_arm_from_map_to_arm(old);
+	return import_arm_from_version_25(old);
 }
 
 project_t *import_arm_from_version_23(any_map_t *old) {
@@ -556,6 +560,7 @@ project_t *import_arm_from_old(buffer_t *b) {
 	    import_arm_from_version_10, import_arm_from_version_11, import_arm_from_version_12, import_arm_from_version_13, import_arm_from_version_14,
 	    import_arm_from_version_15, import_arm_from_version_16, import_arm_from_version_17, import_arm_from_version_18, import_arm_from_version_19,
 	    import_arm_from_version_20, import_arm_from_version_21, import_arm_from_version_22, import_arm_from_version_23, import_arm_from_version_24,
+	    import_arm_from_version_25,
 	};
 	for (i32 v = sizeof(fns) / sizeof(fns[0]) - 1; v >= 0; --v) {
 		if (import_arm_is_version(b, i32_to_string(v))) {
