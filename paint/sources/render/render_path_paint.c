@@ -683,18 +683,19 @@ void render_path_paint_commands_paint(bool dilation) {
 	}
 	else if (g_context->tool == TOOL_TYPE_CURSOR) {
 		if (g_context->pick_object_id) {
-			mesh_object_t *o   = render_path_paint_pick_object();
-			bool           hit = o != NULL;
+			mesh_object_t *o        = render_path_paint_pick_object();
+			bool           hit      = o != NULL;
+			render_gizmo_picked_uid = hit ? o->base->uid : -1;
 			history_object_select_begin();
 			if (hit) {
 				if (keyboard_down("shift")) {
 					// Added to the selection, the clicked mesh becomes the active one
 					tab_meshes_add_objects(any_array_create_from_raw((void *[]){o}, 1));
-					g_context->paint_object = o;
+					tab_meshes_set_paint_object(o);
 				}
 				else {
 					// Only the clicked mesh stays selected
-					g_context->paint_object = o;
+					tab_meshes_set_paint_object(o);
 					tab_meshes_select_objects(any_array_create_from_raw((void *[]){o}, 1));
 				}
 				context_deselected_uid    = -1;

@@ -1161,7 +1161,7 @@ static buffer_t *render_path_raytrace_get_full_shader(u32 mask) {
 
 void render_path_raytrace_commands(bool use_live_layer) {
 	static i32 render_path_raytrace_last_fast = -1;
-	i32        is_fast                        = config_is_raytrace_fast() ? 1 : 0;
+	i32        is_fast                        = g_context->pathtrace_mode == PATHTRACE_MODE_FAST ? 1 : 0;
 	if (render_path_raytrace_last_fast != -1 && render_path_raytrace_last_fast != is_fast) {
 		render_path_raytrace_init_shader = true;
 		render_path_raytrace_ready       = false;
@@ -1376,7 +1376,7 @@ void render_path_raytrace_commands(bool use_live_layer) {
 	render_path_raytrace_f32a->buffer[28] = powf(color_get_rb(render_path_raytrace_fog_color) / 255.0f, 2.2f);
 	render_path_raytrace_f32a->buffer[29] = powf(color_get_gb(render_path_raytrace_fog_color) / 255.0f, 2.2f);
 	render_path_raytrace_f32a->buffer[30] = powf(color_get_bb(render_path_raytrace_fog_color) / 255.0f, 2.2f);
-	render_path_raytrace_f32a->buffer[31] = render_path_raytrace_fog_density;
+	render_path_raytrace_f32a->buffer[31] = render_path_raytrace_fog_density * 0.1f;
 	render_path_raytrace_f32a->buffer[32] = render_path_raytrace_focus;
 	render_path_raytrace_f32a->buffer[33] = (f32)render_path_raytrace_matid_mask;
 	render_path_raytrace_f32a->buffer[34] = (f32)render_path_raytrace_medium_mask;

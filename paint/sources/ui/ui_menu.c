@@ -123,9 +123,10 @@ bool ui_menu_button(char *text, char *label, icon_t icon) {
 	if (g_config->touch_ui && !string_equals(label, ">")) {
 		label = "";
 	}
-	i32  _x_left = g_ui->_x;
-	i32  _y_top  = g_ui->_y;
-	bool result  = ui_button(string_tmp("%s%s", config_button_spacing, text), config_button_align, label);
+	i32   _x_left = g_ui->_x;
+	i32   _y_top  = g_ui->_y;
+	char *t       = g_ui->current_ratio >= 0 ? text : string_tmp("%s%s", config_button_spacing, text);
+	bool  result  = ui_button(t, config_button_align, label);
 	if (string_equals(label, ">") && result) {
 		ui_menu_keep_open = true;
 	}
@@ -216,7 +217,7 @@ bool ui_menu_sub_button(char *text) {
 	if (g_ui->is_hovered) {
 		snprintf(ui_menu_sub_text, sizeof(ui_menu_sub_text), "%s", text);
 	}
-	else if (math_abs(g_ui->input_dy) > dx && g_ui->input_x >= g_ui->_x && g_ui->input_x < g_ui->_x + g_ui->_w) {
+	else if (!g_ui->input_down && math_abs(g_ui->input_dy) > dx && g_ui->input_x >= g_ui->_x && g_ui->input_x < g_ui->_x + g_ui->_w) {
 		ui_menu_sub_text[0] = '\0';
 	}
 	return string_equals(ui_menu_sub_text, text);

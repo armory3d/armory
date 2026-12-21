@@ -624,15 +624,6 @@ void box_preferences_lut_picked(char *path) {
 //  ╚████╔╝ ██║███████╗╚███╔███╔╝██║     ╚██████╔╝██║  ██║   ██║
 //   ╚═══╝  ╚═╝╚══════╝ ╚══╝╚══╝ ╚═╝      ╚═════╝ ╚═╝  ╚═╝   ╚═╝
 
-static void box_preferences_fog_color_menu() {
-	g_ui->changed = false;
-	ui_color_wheel(&render_path_raytrace_fog_color, &_box_preferences_color_state, false, -1, 11 * g_theme->ELEMENT_H * UI_SCALE(), true, NULL, NULL);
-	if (g_ui->changed) {
-		ui_menu_keep_open = true;
-		g_context->ddirty = 2;
-	}
-}
-
 void box_preferences_viewport_tab() {
 	box_preferences_section(tr("Display"));
 
@@ -687,21 +678,6 @@ void box_preferences_viewport_tab() {
 		// Samples repeat after 128 frames
 		g_config->pathtrace_frames = 128;
 	}
-	if (ui_item_changed()) {
-		g_context->ddirty = 2;
-	}
-
-	ui_row(f32_array_create_from_raw_tmp((f32[]){0.5, 0.35, 0.15}, 3));
-	ui_slider(&render_path_raytrace_fog_density, tr("Fog"), 0.0, 1.0, true, 100.0, true, UI_ALIGN_RIGHT, true);
-	if (ui_item_changed()) {
-		g_context->ddirty = 2;
-	}
-	ui_text(tr("Fog Color"), UI_ALIGN_RIGHT, 0x00000000);
-	if (ui_swatch(render_path_raytrace_fog_color) == UI_STATE_RELEASED && !ui_menu_show) {
-		ui_menu_draw(&box_preferences_fog_color_menu, -1, -1);
-	}
-
-	ui_slider(&render_path_raytrace_dof, tr("Depth of Field"), 0.0, 1.0, true, 100.0, true, UI_ALIGN_RIGHT, true);
 	if (ui_item_changed()) {
 		g_context->ddirty = 2;
 	}

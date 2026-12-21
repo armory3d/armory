@@ -539,6 +539,7 @@ typedef struct local_variables {
 typedef struct block {
 	struct block   *parent;
 	local_variables vars;
+	size_t          params_size;
 	statements      statements;
 } block;
 

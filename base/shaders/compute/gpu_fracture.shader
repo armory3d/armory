@@ -1,7 +1,7 @@
 
 cbuffer constant_buffer {
 	uint4  op;     // kernel, items, threads per row, np_main
-	uint4  counts; // np, max_contacts, has_ground, mode_flags
+	uint4  counts; // np, max_contacts, has_ground, rb_count
 	float4 grav;   // gx, gy, gz, dt
 	float4 params; // inv_cell, friction, restitution, ground_z
 	float4 ground; // ground_nx, ground_ny, ground_nz, shrink
@@ -10,16 +10,17 @@ cbuffer constant_buffer {
 uint data[];
 
 // Buffer header slot indices (stored at data[0..15])
-const int S_ST   = 0; // np * 16 floats: pos3, quat4, vel3, angvel3, released, sleeping, still
-const int S_PROP = 1; // np * 4 floats: inv_mass, inv_inertia, rp, rad
-const int S_META = 2; // np * 4 uints: sk, gs, ge, parent (0xffffffff if none)
-const int S_LP   = 3; // np * 12 * 3 floats: local collision spheres
-const int S_LG   = 4; // ng * 3 floats: local ground points
-const int S_HCNT = 5; // 2048 uints: spatial hash bucket counts
-const int S_HBKT = 6; // 2048 * 16 uints: spatial hash bucket body indices
-const int S_NC   = 7; // 1 uint: active contact count
-const int S_CT   = 8; // max_contacts * 16 floats: a, b, n3, ra3, rb3, depth, bounce, jn, jt, pad
-const int S_ACC  = 9; // np * 8 ints: fixed-point dv3, dw3, count, touch
+const int S_ST   = 0;  // np * 16 floats: pos3, quat4, vel3, angvel3, released, sleeping, still
+const int S_PROP = 1;  // np * 4 floats: inv_mass, inv_inertia, rp, rad
+const int S_META = 2;  // np * 4 uints: sk, gs, ge, parent (0xffffffff if none)
+const int S_LP   = 3;  // np * 12 * 3 floats: local collision spheres
+const int S_LG   = 4;  // ng * 3 floats: local ground points
+const int S_HCNT = 5;  // 2048 uints: spatial hash bucket counts
+const int S_HBKT = 6;  // 2048 * 16 uints: spatial hash bucket body indices
+const int S_NC   = 7;  // 1 uint: active contact count
+const int S_CT   = 8;  // max_contacts * 16 floats: a, b, n3, ra3, rb3, depth, bounce, jn, jt, pad
+const int S_ACC  = 9;  // np * 8 ints: fixed-point dv3, dw3, count, touch
+const int S_RB   = 10; // rb_count * 20 floats: pos3, type, half3, inv_mass, quat4, vel3, bacc_idx, angvel3, pad
 
 const int K_FORCES    = 0;
 const int K_CLEAR     = 1;
@@ -53,6 +54,70 @@ uint to_fixed(float v) {
 float3 qrot(float4 q, float3 v) {
 	float3 t = cross(q.xyz, v) * 2.0;
 	return v + t * q.w + cross(q.xyz, t);
+}
+
+float3 qrot_inv(float4 q, float3 v) {
+	float3 qv = -q.xyz;
+	float3 t  = cross(qv, v) * 2.0;
+	return v + t * q.w + cross(qv, t);
+}
+
+// Analytical sphere/OBB collider test: returns (pen, nrm.xyz); pen < -0.5 indicates no contact
+float4 collide_rb(uint rb_off, int bo, float3 p, float radius) {
+	float3 bpos  = float3(ld(rb_off, bo + 0), ld(rb_off, bo + 1), ld(rb_off, bo + 2));
+	float  btype = ld(rb_off, bo + 3);
+	float3 bhalf = float3(ld(rb_off, bo + 4), ld(rb_off, bo + 5), ld(rb_off, bo + 6));
+	if (btype < 0.5) {
+		float3 d    = p - bpos;
+		float  d2   = dot(d, d);
+		float  minr = bhalf.x + radius;
+		if (d2 < minr * minr) {
+			if (d2 > 0.000000000001) {
+				float  dl = sqrt(d2);
+				float3 n  = d / dl;
+				return float4(minr - dl, n.x, n.y, n.z);
+			}
+			return float4(minr, 0.0, 0.0, 1.0);
+		}
+		return float4(-1.0, 0.0, 0.0, 0.0);
+	}
+	float3 rel = p - bpos;
+	float  rr  = length(bhalf) + radius;
+	if (dot(rel, rel) > rr * rr) {
+		return float4(-1.0, 0.0, 0.0, 0.0);
+	}
+	float4 bquat   = float4(ld(rb_off, bo + 8), ld(rb_off, bo + 9), ld(rb_off, bo + 10), ld(rb_off, bo + 11));
+	float3 loc     = qrot_inv(bquat, rel);
+	float3 clamped = clamp(loc, -bhalf, bhalf);
+	float3 diff    = loc - clamped;
+	float  d2      = dot(diff, diff);
+	if (d2 > 0.00000001) {
+		if (d2 < radius * radius) {
+			float  dl = sqrt(d2);
+			float3 n  = qrot(bquat, diff / dl);
+			return float4(radius - dl, n.x, n.y, n.z);
+		}
+		return float4(-1.0, 0.0, 0.0, 0.0);
+	}
+	float  dx  = bhalf.x - abs(loc.x);
+	float  dy  = bhalf.y - abs(loc.y);
+	float  dz  = bhalf.z - abs(loc.z);
+	float3 ax  = float3(0.0, 0.0, 0.0);
+	float  pen = 0.0;
+	if (dx <= dy && dx <= dz) {
+		if (loc.x < 0.0) { ax.x = -1.0; } else { ax.x = 1.0; }
+		pen = dx + radius;
+	}
+	else if (dy <= dz) {
+		if (loc.y < 0.0) { ax.y = -1.0; } else { ax.y = 1.0; }
+		pen = dy + radius;
+	}
+	else {
+		if (loc.z < 0.0) { ax.z = -1.0; } else { ax.z = 1.0; }
+		pen = dz + radius;
+	}
+	float3 n = qrot(bquat, ax);
+	return float4(pen, n.x, n.y, n.z);
 }
 
 bool is_dynamic(int b) {
@@ -120,6 +185,15 @@ void push_contact(int a, int b, float3 n, float3 pt, float depth) {
 		float3 pa = body_pos(a);
 		ra        = pt - pa;
 		va        = body_vel(a) + cross(body_angvel(a), ra);
+	}
+	else if (a <= -2) {
+		uint   rb = slot(S_RB);
+		int    bo = (-a - 2) * 20;
+		float3 rp = float3(ld(rb, bo + 0), ld(rb, bo + 1), ld(rb, bo + 2));
+		float3 rv = float3(ld(rb, bo + 12), ld(rb, bo + 13), ld(rb, bo + 14));
+		float3 rw = float3(ld(rb, bo + 16), ld(rb, bo + 17), ld(rb, bo + 18));
+		ra        = pt - rp;
+		va        = rv + cross(rw, ra);
 	}
 	float vn     = dot(vb - va, n);
 	float rest   = constant_buffer.params.z;
@@ -300,6 +374,47 @@ void k_detect(int a) {
 			}
 		}
 	}
+
+	// 3. Chunk vs scene rigid body colliders
+	int rb_cnt = int(constant_buffer.counts.w);
+	if (rb_cnt > 0) {
+		uint rb = slot(S_RB);
+		for (int ri = 0; ri < rb_cnt; ri += 1) {
+			int    bo    = ri * 20;
+			float3 bpos  = float3(ld(rb, bo + 0), ld(rb, bo + 1), ld(rb, bo + 2));
+			float  btype = ld(rb, bo + 3);
+			float3 bhalf = float3(ld(rb, bo + 4), ld(rb, bo + 5), ld(rb, bo + 6));
+			float  brad  = bhalf.x;
+			if (btype >= 0.5) {
+				brad = length(bhalf);
+			}
+			float3 rdp = pa - bpos;
+			float  rrr = rada + brad;
+			if (dot(rdp, rdp) > rrr * rrr) {
+				continue;
+			}
+			if (!da && ld(s, a * 16 + 13) > 0.5) {
+				float3 rv = float3(ld(rb, bo + 12), ld(rb, bo + 13), ld(rb, bo + 14));
+				if (dot(rv, rv) > 0.25) {
+					st(s, a * 16 + 14, 0.0);
+					st(s, a * 16 + 15, 0.0);
+					da = true;
+				}
+			}
+			if (!da) {
+				continue;
+			}
+			for (int i = 0; i < ska; i += 1) {
+				float3 spa = sphere_world(a, i, pa, qa);
+				float4 hit = collide_rb(rb, bo, spa, rpa);
+				if (hit.x > 0.0) {
+					float3 hn = float3(hit.y, hit.z, hit.w);
+					float3 pt = spa - hn * rpa;
+					push_contact(-(ri + 2), a, hn, pt, hit.x);
+				}
+			}
+		}
+	}
 }
 
 void accum_body(int b, float3 dv, float3 dw) {
@@ -344,6 +459,13 @@ void k_solve(int ci) {
 	float3 v = body_vel(b) + cross(body_angvel(b), rb);
 	if (a >= 0) {
 		v = v - (body_vel(a) + cross(body_angvel(a), ra));
+	}
+	else if (a <= -2) {
+		uint   rb_off = slot(S_RB);
+		int    bo     = (-a - 2) * 20;
+		float3 rv     = float3(ld(rb_off, bo + 12), ld(rb_off, bo + 13), ld(rb_off, bo + 14));
+		float3 rw     = float3(ld(rb_off, bo + 16), ld(rb_off, bo + 17), ld(rb_off, bo + 18));
+		v             = v - (rv + cross(rw, ra));
 	}
 	float vn     = dot(v, n);
 	float target = max(min(0.22 / dt * max(depth - 0.002, 0.0), 1.5), bounce);
