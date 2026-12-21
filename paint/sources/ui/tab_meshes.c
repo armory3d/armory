@@ -93,6 +93,19 @@ mesh_object_t_array_t *tab_meshes_get_selected() {
 	return ar;
 }
 
+void tab_meshes_set_paint_object(mesh_object_t *o) {
+	if (g_context->paint_object == o) {
+		return;
+	}
+	g_context->paint_object = o;
+	if (ui_nodes_canvas_type == CANVAS_TYPE_MESH) {
+		ui_nodes_group_stack->length = 0;
+		if (ui_nodes_show) {
+			ui_nodes_hwnd->redraws = 2;
+		}
+	}
+}
+
 static void tab_meshes_select_toggle(mesh_object_t *o) {
 	// Ctrl + click
 	if (tab_meshes_selected == NULL) {
@@ -112,7 +125,7 @@ static void tab_meshes_select_toggle(mesh_object_t *o) {
 	if (o == g_context->paint_object) {
 		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
 			if (tab_meshes_is_selected(g_project->_->paint_objects->buffer[i])) {
-				g_context->paint_object = g_project->_->paint_objects->buffer[i];
+				tab_meshes_set_paint_object(g_project->_->paint_objects->buffer[i]);
 				break;
 			}
 		}
@@ -139,7 +152,7 @@ static void tab_meshes_set_selected(mesh_object_t_array_t *objects) {
 		tab_meshes_clear_selected();
 		context_deselected_uid = -1;
 		if (array_index_of(objects, g_context->paint_object) < 0) {
-			g_context->paint_object = objects->buffer[0];
+			tab_meshes_set_paint_object(objects->buffer[0]);
 		}
 		if (objects->length > 1) {
 			if (tab_meshes_selected == NULL) {
@@ -656,7 +669,7 @@ void tab_meshes_draw_context_menu_delete_next_frame(mesh_object_t *o) {
 	}
 	mesh_object_remove(o);
 	tab_stages_prune();
-	g_context->paint_object = tab_meshes_select_after_delete();
+	tab_meshes_set_paint_object(tab_meshes_select_after_delete());
 	ops_mesh_merge(NULL);
 	g_context->ddirty = 2;
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
@@ -691,8 +704,8 @@ void tab_meshes_draw_context_menu_delete(mesh_object_t *o) {
 			array_splice(stage->objects, idx, 1);
 		}
 		tab_stages_set_hidden(stage, mesh_name, false);
-		o->base->visible        = false;
-		g_context->paint_object = tab_meshes_select_after_delete();
+		o->base->visible = false;
+		tab_meshes_set_paint_object(tab_meshes_select_after_delete());
 		ops_mesh_visibility_changed();
 		ops_physics_apply_stage(stage);
 		ui_header_handle->redraws = 2;
@@ -1346,7 +1359,7 @@ mesh_object_t *tab_meshes_append_data(mesh_data_t *md) {
 		g_project->mesh_materials = i32_array_create(0);
 		ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	}
-	g_context->paint_object = mo;
+	tab_meshes_set_paint_object(mo);
 	sculpt_sync_objects();
 	ops_mesh_merge(NULL);
 	return mo;
@@ -1691,7 +1704,7 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 			}
 			else if (g_ui->input_started) {
 				tab_meshes_clear_selected();
-				g_context->paint_object   = o;
+				tab_meshes_set_paint_object(o);
 				ui_header_handle->redraws = 2;
 				tab_meshes_set_drag_mesh(o, -(mouse_x - uix - g_ui->_window_x - 3), -(mouse_y - uiy - g_ui->_window_y + 1));
 			}
@@ -1718,7 +1731,7 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 			}
 			else if (g_ui->input_released_r) {
 				tab_meshes_clear_selected();
-				g_context->paint_object   = o;
+				tab_meshes_set_paint_object(o);
 				ui_header_handle->redraws = 2;
 				_tab_meshes_draw_i        = i;
 				ui_menu_draw(&tab_meshes_draw_context_menu, -1, -1);
@@ -1906,7 +1919,7 @@ void tab_meshes_draw(i32 *htab) {
 				if (tab_meshes_slot_hidden(candidate)) {
 					continue;
 				}
-				g_context->paint_object   = candidate;
+				tab_meshes_set_paint_object(candidate);
 				ui_header_handle->redraws = 2;
 				ui_dock_redraw(TAB_AREA_SIDEBAR0);
 				tab_meshes_scroll_to_slot(i, compact);

@@ -688,23 +688,18 @@ void render_path_paint_commands_paint(bool dilation) {
 			render_gizmo_picked_uid = hit ? o->base->uid : -1;
 			history_object_select_begin();
 			if (hit) {
-				mesh_object_t *prev = g_context->paint_object;
 				if (keyboard_down("shift")) {
 					// Added to the selection, the clicked mesh becomes the active one
 					tab_meshes_add_objects(any_array_create_from_raw((void *[]){o}, 1));
-					g_context->paint_object = o;
+					tab_meshes_set_paint_object(o);
 				}
 				else {
 					// Only the clicked mesh stays selected
-					g_context->paint_object = o;
+					tab_meshes_set_paint_object(o);
 					tab_meshes_select_objects(any_array_create_from_raw((void *[]){o}, 1));
 				}
 				context_deselected_uid    = -1;
 				ui_header_handle->redraws = 2;
-				if (ui_nodes_show && ui_nodes_canvas_type == CANVAS_TYPE_MESH && prev != g_context->paint_object) {
-					ui_nodes_group_stack->length = 0;
-					ui_nodes_hwnd->redraws       = 2;
-				}
 				tab_meshes_reveal_slot(g_context->paint_object);
 
 				// g_context->layer->object_mask = index + 1;

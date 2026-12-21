@@ -3115,7 +3115,7 @@ void ops_mesh_duplicate() {
 	}
 
 	if (dups->length > 0) {
-		g_context->paint_object = active_idx >= 0 && dup_of[active_idx] != NULL ? dup_of[active_idx] : dups->buffer[0];
+		tab_meshes_set_paint_object(active_idx >= 0 && dup_of[active_idx] != NULL ? dup_of[active_idx] : dups->buffer[0]);
 		tab_meshes_select_objects(dups);
 	}
 	else {

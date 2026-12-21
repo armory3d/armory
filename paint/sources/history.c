@@ -403,10 +403,10 @@ void history_swap_object_select(history_step_t *step) {
 	if (objects->length > 0) {
 		mesh_object_t *active = history_find_object_by_uid(step->select_active);
 		if (active != NULL && array_index_of(objects, active) >= 0) {
-			g_context->paint_object = active;
+			tab_meshes_set_paint_object(active);
 		}
 		else {
-			g_context->paint_object = objects->buffer[0];
+			tab_meshes_set_paint_object(objects->buffer[0]);
 		}
 	}
 	tab_meshes_select_objects(objects);

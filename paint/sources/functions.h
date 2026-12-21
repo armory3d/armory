@@ -260,6 +260,7 @@ void                   base_redraw_status();
 bool                   context_object_deselected();
 void                   render_gizmo_render_rect();
 void                   render_gizmo_render_bones();
+void                   tab_meshes_set_paint_object(mesh_object_t *o);
 void                   tab_meshes_select_objects(mesh_object_t_array_t *objects);
 void                   tab_meshes_add_objects(mesh_object_t_array_t *objects);
 void                   base_redraw_console();
