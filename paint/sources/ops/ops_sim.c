@@ -10,6 +10,7 @@
 #define SIM_FIRE      4
 #define SIM_OCEAN     5
 #define SIM_HAIR      6
+#define SIM_FORCE     7
 
 #define SIM_SPARK_MAX    4096
 #define SIM_SPARK_FLOATS 8 // xyz, velocity, age, life
@@ -37,6 +38,10 @@ typedef struct {
 	f32              spark_life; // Seconds
 	f32              spark_carry;
 	u32              seed;
+	vec4_t           force_vec;
+	i32              force_start;
+	i32              force_frames;
+	i32              force_mode; // 0 = Impulse, 1 = Force
 } sim_part_t;
 
 typedef struct {
@@ -89,6 +94,7 @@ static bool sim_node_type(char *type, i32 *out) {
 	       : string_equals(type, "MESH_FIRE")     ? SIM_FIRE
 	       : string_equals(type, "MESH_OCEAN")    ? SIM_OCEAN
 	       : string_equals(type, "MESH_HAIR")     ? SIM_HAIR
+	       : string_equals(type, "MESH_FORCE")    ? SIM_FORCE
 	                                              : -1;
 	return *out >= 0;
 }
@@ -514,7 +520,7 @@ static void sim_world_reset() {
 			sim_parts                 = realloc(sim_parts, sizeof(sim_part_t) * (sim_part_count + 1));
 			sim_parts[sim_part_count] = (sim_part_t){.uid = slot->uid, .node_id = node->id, .type = type, .gas = -1};
 			sim_part_count++;
-			if (type == SIM_CLOTH || type == SIM_FRACTURE || type == SIM_OCEAN || type == SIM_HAIR) {
+			if (type == SIM_CLOTH || type == SIM_FRACTURE || type == SIM_OCEAN || type == SIM_HAIR || type == SIM_FORCE) {
 				continue;
 			}
 			f32         mn[3], mx[3];
@@ -590,6 +596,22 @@ static void sim_world_reset() {
 		sim_part_t    *p    = &sim_parts[i];
 		mesh_object_t *o    = nodes_mesh_object(p->uid);
 		ui_node_t     *node = ui_get_node(nodes_mesh_get(o, false)->canvas->nodes, p->node_id);
+		if (p->type == SIM_FORCE) {
+			mesh_nodes_t *slot          = nodes_mesh_get(o, false);
+			nodes_mesh_eval_canvas      = slot->canvas;
+			nodes_mesh_eval_slot        = slot;
+			nodes_mesh_eval_object      = o;
+			nodes_mesh_eval_unwrap      = false;
+			nodes_mesh_eval_depth       = 0;
+			nodes_mesh_eval_reads_frame = false;
+			nodes_mesh_group_reset_eval();
+			p->force_vec    = nodes_mesh_vector(node, 1);
+			p->force_start  = (i32)math_max(0, math_floor(nodes_mesh_value(node, 2) + 0.5f));
+			p->force_frames = (i32)math_max(0, math_floor(nodes_mesh_value(node, 3) + 0.5f));
+			p->force_mode   = nodes_mesh_button(node, 0);
+			sim_input_end();
+			continue;
+		}
 		if (p->type == SIM_HAIR) {
 			mesh_geo_t *lg = sim_input_local(o, node);
 			if (lg->index_count > 0) {
@@ -776,6 +798,30 @@ static void sim_world_step() {
 		}
 	}
 
+	// Apply per-object impulse / force mesh nodes before stepping rigid bodies
+	for (i32 i = 0; i < sim_part_count; ++i) {
+		if (sim_parts[i].type != SIM_FORCE) {
+			continue;
+		}
+		mesh_object_t *mo = nodes_mesh_object(sim_parts[i].uid);
+		if (mo == NULL || !sim_dynamic(mo->base)) {
+			continue;
+		}
+		i32 f = frame - 1;
+		if (f < sim_parts[i].force_start) {
+			continue;
+		}
+		if (sim_parts[i].force_mode == 0) {
+			i32 dur = math_max(1, sim_parts[i].force_frames);
+			if (f < sim_parts[i].force_start + dur) {
+				physics_body_apply_impulse(mo->base->_->body->_body, sim_parts[i].force_vec);
+			}
+		}
+		else if (sim_parts[i].force_frames == 0 || f < sim_parts[i].force_start + sim_parts[i].force_frames) {
+			physics_body_apply_impulse(mo->base->_->body->_body, vec4_mult(sim_parts[i].force_vec, dt));
+		}
+	}
+
 	physics_world_step(dt);
 	for (i32 i = 0; i < sim_part_count; ++i) {
 		if (sim_parts[i].fracture != NULL) {
@@ -904,6 +950,9 @@ static void sim_world_show(i32 frame) {
 				physics_ocean_show(sim_parts[i].ocean, (f32)frame * dt, (const i16 *)f->part[i]);
 				sim_parts[i].ocean_shown_frame = frame;
 			}
+		}
+		if (sim_parts[i].type == SIM_FORCE) {
+			continue;
 		}
 		mesh_object_t *mo   = nodes_mesh_object(sim_parts[i].uid);
 		mesh_nodes_t  *slot = mo != NULL ? nodes_mesh_get(mo, false) : NULL;

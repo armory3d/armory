@@ -85,6 +85,7 @@ void nodes_mesh_init() {
 	mesh_displace_node_init();
 	mesh_fire_node_init();
 	mesh_fluid_node_init();
+	mesh_force_node_init();
 	mesh_fracture_node_init();
 	mesh_hair_node_init();
 	mesh_mirror_node_init();

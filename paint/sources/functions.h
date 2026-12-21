@@ -1648,6 +1648,7 @@ void              mesh_decimate_node_init();
 void              mesh_bevel_node_init();
 void              mesh_displace_node_init();
 void              mesh_fluid_node_init();
+void              mesh_force_node_init();
 void              mesh_cloth_node_init();
 struct mesh_fracture;
 struct mesh_hair;
