@@ -728,13 +728,14 @@ variable find_local_var(block *b, name_id name) {
 		return var;
 	}
 
-	for (size_t i = 0; i < b->vars.size; ++i) {
-		if (b->vars.v[i].name == name) {
+	for (size_t i = b->vars.size; i > 0; --i) {
+		local_variable *lv = &b->vars.v[i - 1];
+		if (lv->name == name && lv->variable_id != 0) {
 			debug_context context = {0};
-			check(b->vars.v[i].type.type != NO_TYPE, context, "Local variable does not have a type");
+			check(lv->type.type != NO_TYPE, context, "Local variable does not have a type");
 			variable var;
-			var.index = b->vars.v[i].variable_id;
-			var.type  = b->vars.v[i].type;
+			var.index = lv->variable_id;
+			var.type  = lv->type;
 			var.kind  = VARIABLE_LOCAL;
 			return var;
 		}
@@ -1573,8 +1574,7 @@ static block_ids emit_statement(opcodes *code, block *parent, statement *stateme
 	}
 	case STATEMENT_BLOCK: {
 		for (size_t i = 0; i < statement->block.vars.size; ++i) {
-			variable var                           = allocate_variable(statement->block.vars.v[i].type, VARIABLE_LOCAL);
-			statement->block.vars.v[i].variable_id = var.index;
+			statement->block.vars.v[i].variable_id = 0;
 		}
 
 		uint64_t start_block_id = next_variable_id;
@@ -1618,8 +1618,14 @@ static block_ids emit_statement(opcodes *code, block *parent, statement *stateme
 			init_var = emit_expression(code, parent, statement->local_variable.init);
 		}
 
-		variable local_var                        = find_local_var(parent, statement->local_variable.var.name);
+		variable local_var                        = allocate_variable(statement->local_variable.var.type, VARIABLE_LOCAL);
 		statement->local_variable.var.variable_id = local_var.index;
+		for (size_t i = 0; i < parent->vars.size; ++i) {
+			if (parent->vars.v[i].name == statement->local_variable.var.name && parent->vars.v[i].variable_id == 0) {
+				parent->vars.v[i].variable_id = local_var.index;
+				break;
+			}
+		}
 		o.op_var.var.index                        = statement->local_variable.var.variable_id;
 		debug_context context                     = {0};
 		check(statement->local_variable.var.type.type != NO_TYPE, context, "Local var has no type");
@@ -1674,8 +1680,13 @@ void compile_function_block(opcodes *code, struct statement *block) {
 	}
 	loops_size = 0;
 	for (size_t i = 0; i < block->block.vars.size; ++i) {
-		variable var                       = allocate_variable(block->block.vars.v[i].type, VARIABLE_LOCAL);
-		block->block.vars.v[i].variable_id = var.index;
+		if (i < block->block.params_size) {
+			variable var                       = allocate_variable(block->block.vars.v[i].type, VARIABLE_LOCAL);
+			block->block.vars.v[i].variable_id = var.index;
+		}
+		else {
+			block->block.vars.v[i].variable_id = 0;
+		}
 	}
 	for (size_t i = 0; i < block->block.statements.size; ++i) {
 		emit_statement(code, &block->block, block->block.statements.s[i]);
@@ -2682,8 +2693,9 @@ static statement *parse_block(state_t *state, block *parent_block) {
 
 	statement *new_block       = statement_allocate();
 	new_block->kind            = STATEMENT_BLOCK;
-	new_block->block.parent    = parent_block;
-	new_block->block.vars.size = 0;
+	new_block->block.parent      = parent_block;
+	new_block->block.vars.size   = 0;
+	new_block->block.params_size = 0;
 
 	for (;;) {
 		switch (current(state).kind) {
@@ -3047,8 +3059,9 @@ static statement *parse_statement(state_t *state, block *parent_block) {
 
 		statement *outer_block        = statement_allocate();
 		outer_block->kind             = STATEMENT_BLOCK;
-		outer_block->block.parent     = parent_block;
-		outer_block->block.vars.size  = 0;
+		outer_block->block.parent      = parent_block;
+		outer_block->block.vars.size   = 0;
+		outer_block->block.params_size = 0;
 		outer_block->block.statements = outer_block_statements;
 
 		advance_state(state);
@@ -4753,11 +4766,11 @@ type_ref find_local_var_type(block *b, name_id name) {
 		return t;
 	}
 
-	for (size_t i = 0; i < b->vars.size; ++i) {
-		if (b->vars.v[i].name == name) {
+	for (size_t i = b->vars.size; i > 0; --i) {
+		if (b->vars.v[i - 1].name == name) {
 			debug_context context = {0};
-			check(b->vars.v[i].type.type != NO_TYPE, context, "Local var has no type");
-			return b->vars.v[i].type;
+			check(b->vars.v[i - 1].type.type != NO_TYPE, context, "Local var has no type");
+			return b->vars.v[i - 1].type;
 		}
 	}
 
@@ -5545,8 +5558,9 @@ void resolve_types_in_block(statement *parent, statement *block) {
 				convert_to_float(s->local_variable.init, s->local_variable.var.type);
 			}
 
-			block->block.vars.v[block->block.vars.size].name = var_name;
-			block->block.vars.v[block->block.vars.size].type = s->local_variable.var.type;
+			block->block.vars.v[block->block.vars.size].name        = var_name;
+			block->block.vars.v[block->block.vars.size].type        = s->local_variable.var.type;
+			block->block.vars.v[block->block.vars.size].variable_id = 0;
 			++block->block.vars.size;
 			break;
 		}
@@ -5600,6 +5614,7 @@ void resolve_types(void) {
 			continue;
 		}
 
+		f->block->block.params_size = f->parameters_size;
 		for (uint8_t parameter_index = 0; parameter_index < f->parameters_size; ++parameter_index) {
 			f->block->block.vars.v[f->block->block.vars.size].name        = f->parameter_names[parameter_index];
 			f->block->block.vars.v[f->block->block.vars.size].type        = f->parameter_types[parameter_index];
