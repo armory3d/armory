@@ -1381,7 +1381,75 @@ any_array_t *io_gltf_parse_textures(char *buf, size_t size, const char *path) {
 // Skinned glTF to skin blob
 
 buffer_t *ops_skin_blob_create(char *name, int vc, float *pos, float *nor, float *tex, int ic, uint32_t *ind, uint16_t *joints, float *weights, int jc, int fc,
-                                float *mats, int *parents, float *heads, float *tails);
+                                float *mats, int *parents, float *heads, float *tails, char *bone_names, uint32_t bone_names_len);
+
+static void gltf_mat4_inv_pos(const float *m, float *out_pos) {
+	// Invert affine column-major 4x4 matrix m and return its translation column
+	float a00 = m[0], a01 = m[4], a02 = m[8];
+	float a10 = m[1], a11 = m[5], a12 = m[9];
+	float a20 = m[2], a21 = m[6], a22 = m[10];
+	float k00 = a11 * a22 - a12 * a21;
+	float k01 = a02 * a21 - a01 * a22;
+	float k02 = a01 * a12 - a02 * a11;
+	float k10 = a12 * a20 - a10 * a22;
+	float k11 = a00 * a22 - a02 * a20;
+	float k12 = a02 * a10 - a00 * a12;
+	float k20 = a10 * a21 - a11 * a20;
+	float k21 = a01 * a20 - a00 * a21;
+	float k22 = a00 * a11 - a01 * a10;
+	float d   = a00 * k00 + a01 * k10 + a02 * k20;
+	if (fabsf(d) < 1e-12f) {
+		out_pos[0] = out_pos[1] = out_pos[2] = 0.0f;
+		return;
+	}
+	float inv  = 1.0f / d;
+	float tx   = m[12], ty = m[13], tz = m[14];
+	out_pos[0] = -(k00 * tx + k01 * ty + k02 * tz) * inv;
+	out_pos[1] = -(k10 * tx + k11 * ty + k12 * tz) * inv;
+	out_pos[2] = -(k20 * tx + k21 * ty + k22 * tz) * inv;
+}
+
+static void gltf_compute_tails(int jc, const int *parents, const float *heads, float *tails) {
+	for (int j = 0; j < jc; j++) {
+		float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+		int   cn = 0;
+		for (int k = 0; k < jc; k++) {
+			if (parents[k] == j) {
+				cx += heads[k * 3];
+				cy += heads[k * 3 + 1];
+				cz += heads[k * 3 + 2];
+				cn++;
+			}
+		}
+		if (cn > 0) {
+			cx /= (float)cn;
+			cy /= (float)cn;
+			cz /= (float)cn;
+			float dx = cx - heads[j * 3], dy = cy - heads[j * 3 + 1], dz = cz - heads[j * 3 + 2];
+			if (dx * dx + dy * dy + dz * dz > 1e-8f) {
+				tails[j * 3]     = cx;
+				tails[j * 3 + 1] = cy;
+				tails[j * 3 + 2] = cz;
+				continue;
+			}
+		}
+		int p = parents[j];
+		if (p >= 0) {
+			float dx = heads[j * 3] - heads[p * 3];
+			float dy = heads[j * 3 + 1] - heads[p * 3 + 1];
+			float dz = heads[j * 3 + 2] - heads[p * 3 + 2];
+			if (dx * dx + dy * dy + dz * dz > 1e-8f) {
+				tails[j * 3]     = heads[j * 3] + dx * 0.5f;
+				tails[j * 3 + 1] = heads[j * 3 + 1] + dy * 0.5f;
+				tails[j * 3 + 2] = heads[j * 3 + 2] + dz * 0.5f;
+				continue;
+			}
+		}
+		tails[j * 3]     = heads[j * 3];
+		tails[j * 3 + 1] = heads[j * 3 + 1];
+		tails[j * 3 + 2] = heads[j * 3 + 2] + 0.1f;
+	}
+}
 
 buffer_t *io_gltf_skin_blob(char *buf, size_t size, const char *path) {
 	gltf_t g;
@@ -1466,12 +1534,118 @@ buffer_t *io_gltf_skin_blob(char *buf, size_t size, const char *path) {
 		}
 	}
 
-	int    jc   = skin->joints_count;
-	float *ibms = (float *)calloc((size_t)jc * 16, sizeof(float));
-	if (!(skin->ibm >= 0 && skin->ibm < g.accessors_count && g.accessors[skin->ibm].count >= (size_t)jc &&
-	      gltf_read_floats(&g, skin->ibm, 0, (size_t)jc, ibms, 16))) {
+	int    jc      = skin->joints_count;
+	float *ibms    = (float *)calloc((size_t)jc * 16, sizeof(float));
+	bool   has_ibm = (skin->ibm >= 0 && skin->ibm < g.accessors_count && g.accessors[skin->ibm].count >= (size_t)jc &&
+	                  gltf_read_floats(&g, skin->ibm, 0, (size_t)jc, ibms, 16));
+	if (!has_ibm) {
 		for (int j = 0; j < jc; j++) {
 			ibms[j * 16] = ibms[j * 16 + 5] = ibms[j * 16 + 10] = ibms[j * 16 + 15] = 1.0f;
+		}
+	}
+
+	// Find joint parent hierarchy and sort topologically so parents[j] < j
+	int *node_to_j   = (int *)malloc(sizeof(int) * (size_t)(g.nodes_count > 0 ? g.nodes_count : 1));
+	int *raw_parents = (int *)malloc(sizeof(int) * (size_t)jc);
+	int *order       = (int *)malloc(sizeof(int) * (size_t)jc);
+	int *inv_order   = (int *)malloc(sizeof(int) * (size_t)jc);
+	for (int i = 0; i < g.nodes_count; i++) {
+		node_to_j[i] = -1;
+	}
+	for (int j = 0; j < jc; j++) {
+		if (skin->joints[j] >= 0 && skin->joints[j] < g.nodes_count) {
+			node_to_j[skin->joints[j]] = j;
+		}
+	}
+	for (int j = 0; j < jc; j++) {
+		int p  = (skin->joints[j] >= 0 && skin->joints[j] < g.nodes_count) ? g.nodes[skin->joints[j]].parent : -1;
+		int pj = -1;
+		for (int guard = 0; p >= 0 && p < g.nodes_count && guard < g.nodes_count; guard++) {
+			if (node_to_j[p] >= 0) {
+				pj = node_to_j[p];
+				break;
+			}
+			p = g.nodes[p].parent;
+		}
+		raw_parents[j] = pj;
+		inv_order[j]   = -1;
+	}
+	int placed = 0;
+	for (int pass = 0; pass < jc && placed < jc; pass++) {
+		bool progress = false;
+		for (int j = 0; j < jc; j++) {
+			if (inv_order[j] < 0 && (raw_parents[j] < 0 || inv_order[raw_parents[j]] >= 0)) {
+				inv_order[j]    = placed;
+				order[placed++] = j;
+				progress        = true;
+			}
+		}
+		if (!progress) {
+			break;
+		}
+	}
+	for (int j = 0; j < jc; j++) {
+		if (inv_order[j] < 0) {
+			inv_order[j]    = placed;
+			order[placed++] = j;
+		}
+	}
+	for (int i = 0; i < vc * 4; i++) {
+		if (joints[i] < (uint16_t)jc) {
+			joints[i] = (uint16_t)inv_order[joints[i]];
+		}
+	}
+
+	int   *parents   = (int *)malloc(sizeof(int) * (size_t)jc);
+	float *heads     = (float *)calloc((size_t)jc * 3, sizeof(float));
+	float *tails     = (float *)calloc((size_t)jc * 3, sizeof(float));
+	uint32_t names_len = 0;
+	for (int j = 0; j < jc; j++) {
+		int orig   = order[j];
+		int rp     = raw_parents[orig];
+		parents[j] = (rp >= 0 && inv_order[rp] < j) ? inv_order[rp] : -1;
+		float hp[3];
+		if (has_ibm) {
+			gltf_mat4_inv_pos(&ibms[orig * 16], hp);
+		}
+		else {
+			float jw[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+			if (skin->joints[orig] >= 0 && skin->joints[orig] < g.nodes_count) {
+				gltf_node_world(&g, skin->joints[orig], jw);
+			}
+			hp[0] = jw[12];
+			hp[1] = jw[13];
+			hp[2] = jw[14];
+		}
+		// Y-up to Z-up: (x, y, z) -> (x, -z, y)
+		heads[j * 3]     = hp[0];
+		heads[j * 3 + 1] = -hp[2];
+		heads[j * 3 + 2] = hp[1];
+		int         ni = skin->joints[orig];
+		const char *bn = (ni >= 0 && ni < g.nodes_count && g.nodes[ni].name != NULL && g.nodes[ni].name[0] != '\0') ? g.nodes[ni].name : NULL;
+		if (bn != NULL) {
+			names_len += (uint32_t)strlen(bn) + 1;
+		}
+		else {
+			char tmp[32];
+			names_len += (uint32_t)snprintf(tmp, sizeof(tmp), "Bone %d", j) + 1;
+		}
+	}
+	gltf_compute_tails(jc, parents, heads, tails);
+	char    *names = (char *)calloc(names_len > 0 ? names_len : 1, 1);
+	uint32_t noff  = 0;
+	for (int j = 0; j < jc; j++) {
+		int         orig = order[j];
+		int         ni   = skin->joints[orig];
+		const char *bn   = (ni >= 0 && ni < g.nodes_count && g.nodes[ni].name != NULL && g.nodes[ni].name[0] != '\0') ? g.nodes[ni].name : NULL;
+		if (bn != NULL) {
+			uint32_t l = (uint32_t)strlen(bn);
+			memcpy(names + noff, bn, l);
+			noff += l + 1;
+		}
+		else {
+			int l = snprintf(names + noff, names_len - noff, "Bone %d", j);
+			noff += (uint32_t)l + 1;
 		}
 	}
 
@@ -1507,11 +1681,12 @@ buffer_t *io_gltf_skin_blob(char *buf, size_t size, const char *path) {
 			}
 		}
 		for (int j = 0; j < jc; j++) {
+			int   orig   = order[j];
 			float jw[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-			if (skin->joints[j] >= 0 && skin->joints[j] < g.nodes_count) {
-				gltf_node_world(&g, skin->joints[j], jw);
+			if (skin->joints[orig] >= 0 && skin->joints[orig] < g.nodes_count) {
+				gltf_node_world(&g, skin->joints[orig], jw);
 			}
-			const float *ibm = &ibms[j * 16];
+			const float *ibm = &ibms[orig * 16];
 			float        sm[16];
 			for (int col = 0; col < 4; col++) {
 				for (int row = 0; row < 4; row++) {
@@ -1531,7 +1706,16 @@ buffer_t *io_gltf_skin_blob(char *buf, size_t size, const char *path) {
 		}
 	}
 
-	buffer_t *blob = ops_skin_blob_create(mesh_node->name ? mesh_node->name : "", vc, pos, nor, tex, ic, ind, joints, weights, jc, fc, mats, NULL, NULL, NULL);
+	buffer_t *blob = ops_skin_blob_create(mesh_node->name ? mesh_node->name : "", vc, pos, nor, tex, ic, ind, joints, weights, jc, fc, mats, parents, heads,
+	                                      tails, names, names_len);
+	free(node_to_j);
+	free(raw_parents);
+	free(order);
+	free(inv_order);
+	free(parents);
+	free(heads);
+	free(tails);
+	free(names);
 	free(pos);
 	free(nor);
 	free(tex);

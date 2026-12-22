@@ -297,7 +297,6 @@ mesh_data_t *ops_mesh_data_duplicate(mesh_data_t *source) {
 	mesh_data_t *md    = mesh_data_create(raw);
 	md->_->owns_arrays = true;
 	md->_->skin_blob   = source->_->skin_blob;
-	md->_->skin_frame  = -1;
 	return md;
 }
 
@@ -3304,7 +3303,6 @@ void ops_mesh_split(mesh_object_t *o) {
 	raws[0]->name      = string_copy(o->base->name);
 	mesh_data_t *md    = mesh_data_create(raws[0]);
 	md->_->owns_arrays = true;
-	md->_->skin_frame  = -1;
 	mesh_object_set_data(o, md);
 	if (!shared) {
 		sys_notify_on_next_frame(&ops_mesh_delete_data_uncache, g);
@@ -3322,7 +3320,6 @@ void ops_mesh_split(mesh_object_t *o) {
 		raws[c]->name      = string_copy(name);
 		md                 = mesh_data_create(raws[c]);
 		md->_->owns_arrays = true;
-		md->_->skin_frame  = -1;
 
 		mesh_object_t *p = scene_add_mesh_object(md, o->material, o->base->parent);
 		p->base->name    = string_copy(name);

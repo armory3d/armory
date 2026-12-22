@@ -28,8 +28,9 @@ void on_update() {
 	if (frame < frames) {
 		if (!reskinned) {
 			reskinned = 1;
-			// Pose the mesh at this frame, only meshes imported with skinning applied
-			if (project_reskin_mesh(frame)) {
+			// Pose rigs at this frame
+			if (rig_count() > 0) {
+				rig_evaluate(frame);
 				wait = 2; // Wait for re-render
 				return;
 			}

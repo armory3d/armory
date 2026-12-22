@@ -477,7 +477,6 @@ void _kickstart() {
 #ifdef WITH_PLUGINS
 	plugins_init();
 #endif
-	ops_skin_init();
 
 	base_init();
 

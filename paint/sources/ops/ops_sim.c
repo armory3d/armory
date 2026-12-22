@@ -896,12 +896,7 @@ static void sim_world_step() {
 		mesh_geo_t   *local_g = NULL;
 		mesh_nodes_t *slot    = nodes_mesh_get(o, false);
 		if (slot != NULL && slot->input != NULL && slot->input->_->skin_blob != NULL) {
-			mesh_data_t    *md     = slot->input;
-			i32             frames = ops_skin_frame_count(md->_->skin_blob);
-			i32             mf     = frames > 0 ? frame % frames : frame;
-			vertex_array_t *pa     = mesh_data_get_vertex_array(md, "pos");
-			vertex_array_t *na     = mesh_data_get_vertex_array(md, "nor");
-			if (ops_skin_apply_posed(md->_->skin_blob, mf, md->_->skin_rots, md->_->skin_rot_count, pa->values, na->values, &md->scale_pos)) {
+			if (rig_pose_mesh_data(o, slot->input, (f32)frame)) {
 				ui_node_t *node = ui_get_node(slot->canvas->nodes, sim_parts[i].node_id);
 				if (node != NULL) {
 					local_g = sim_input_local(o, node);

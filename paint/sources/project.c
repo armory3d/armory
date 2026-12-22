@@ -414,24 +414,15 @@ static bool project_skin_in_view(mesh_object_t *o) {
 	return !scene_camera->data->frustum_culling || !o->culled || g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE || base_is_split();
 }
 
-bool project_reskin_object(mesh_object_t *o, i32 frame) {
+bool project_reskin_object(mesh_object_t *o) {
 	mesh_data_t *md = o->data;
 	if (md->_->skin_blob == NULL) {
 		return false;
 	}
 
-	// Each mesh loops over its own animation length
-	i32 frames     = ops_skin_frame_count(md->_->skin_blob);
-	i32 mesh_frame = frames > 0 ? frame % frames : frame;
-	if (mesh_frame == md->_->skin_frame && !md->_->skin_dirty) {
-		md->_->skin_pending = false;
-		return false;
-	}
-
 	// Skip skinning culled meshes, project_reskin_pending() poses them once back in view
 	if (!project_skin_in_view(o)) {
-		md->_->skin_pending       = true;
-		md->_->skin_pending_frame = mesh_frame;
+		md->_->skin_pending = true;
 		return false;
 	}
 	md->_->skin_pending = false;
@@ -439,7 +430,7 @@ bool project_reskin_object(mesh_object_t *o, i32 frame) {
 	vertex_array_t *pos       = mesh_data_get_vertex_array(md, "pos");
 	vertex_array_t *nor       = mesh_data_get_vertex_array(md, "nor");
 	f32             scale_pos = md->scale_pos;
-	if (!ops_skin_apply_posed(md->_->skin_blob, mesh_frame, md->_->skin_rots, md->_->skin_rot_count, pos->values, nor->values, &md->scale_pos)) {
+	if (!ops_skin_apply(md->_->skin_blob, pos->values, nor->values, &md->scale_pos)) {
 		return false;
 	}
 	if (md->scale_pos != scale_pos) {
@@ -447,26 +438,8 @@ bool project_reskin_object(mesh_object_t *o, i32 frame) {
 		transform_build_matrix(o->base->transform);
 	}
 
-	md->_->skin_frame = mesh_frame;
-	md->_->skin_dirty = false;
 	mesh_data_build_vertices(md->_->vertex_buffer, md->vertex_arrays);
 	nodes_mesh_source_changed(o);
-	return true;
-}
-
-// Poses the skinned meshes at a frame
-bool project_reskin_mesh(int frame) {
-	bool any = false;
-	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		mesh_object_t *o = g_project->_->paint_objects->buffer[i];
-		if (o->base->visible && project_reskin_object(o, frame)) {
-			any = true;
-		}
-	}
-	if (!any) {
-		return false;
-	}
-	project_reskin_finish();
 	return true;
 }
 
@@ -475,7 +448,7 @@ void project_reskin_pending() {
 	bool any = false;
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
 		mesh_object_t *o = g_project->_->paint_objects->buffer[i];
-		if (o->data->_->skin_pending && o->base->visible && project_reskin_object(o, o->data->_->skin_pending_frame)) {
+		if (o->data->_->skin_pending && o->base->visible && project_reskin_object(o)) {
 			any = true;
 		}
 	}

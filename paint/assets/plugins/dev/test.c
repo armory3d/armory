@@ -1894,7 +1894,6 @@ void step_mesh_geo() {
 // 65 - Procedural geom: primitives, sdf, tubes, atlas
 
 char *file_atlas;
-char *file_skin;
 
 void step_geom_more() {
 	geom_t *grid = geom_grid(-1.0, -1.0, 1.0, 1.0, 4, 4);
@@ -1960,7 +1959,7 @@ void step_geom_more() {
 	script_assets_remove("test_atlas");
 }
 
-// 66 - Skinned mesh: bones, weights and a clip, written as .skin, imported and reskinned
+// 66 - Rigged mesh: bones, binding and keyframes evaluated across frames
 
 float mesh_max_x(object_t *o) {
 	mesh_object_t  *mo = o->ext;
@@ -1976,44 +1975,34 @@ float mesh_max_x(object_t *o) {
 }
 
 void step_skin() {
-	// A vertical bar with two bones, the upper one bends
+	// A vertical bar bound to a two-bone rig, the upper bone bends
 	geom_t *g = geom_cylinder(0.0, 0.0, 0.5, 0.05, 1.0, 12);
 	geom_unwrap(g, 0.01);
-	skel_begin();
-	int b0 = skel_bone(-1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, -1.0, 0.0);
-	int b1 = skel_bone(b0, 0.0, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0);
-	for (int v = 0; v < geom_vertex_count(g); ++v) {
-		if (geom_vertex_get(g, v, 2) > 0.5) {
-			geom_weights(g, v, b1, 1.0, b0, 0.0, b0, 0.0);
-		}
-		else {
-			geom_weights(g, v, b0, 1.0, b1, 0.0, b1, 0.0);
-		}
-	}
-	skel_clip_begin();
-	for (int f = 0; f < 4; ++f) {
-		skel_pose(b1, f * 25.0, f * 25.0, 0.0, 0.0, 0.0, 0.0);
-		skel_frame();
-	}
-	if (iron_file_exists(file_skin)) {
-		iron_delete_file(file_skin);
-	}
-	int ok = skel_write(g, "test_skin", file_skin);
-	check(ok && iron_file_exists(file_skin), "skin written");
-	script_append_mesh_skinned(file_skin);
+	geom_export_add(g, "test_skin", 0);
+	geom_export_write(file_geom);
+	script_append_mesh(file_geom);
 	object_t *skinned = script_get_object("test_skin");
-	check(skinned != NULL && index_count(skinned) > 0, "skinned mesh appended");
+	check(skinned != NULL && index_count(skinned) > 0, "rig mesh appended");
 	if (skinned == NULL) {
 		return;
 	}
-	project_reskin_mesh(0);
+	int r  = rig_create("TestRig");
+	int b0 = rig_bone_add("Base", -1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5);
+	int b1 = rig_bone_add("Tip", b0, 0.0, 0.0, 0.5, 0.0, 0.0, 1.0);
+	rig_bind(skinned, 0.0);
+	check(rig_is_bound_object(skinned) && rig_bone_count() == 2, "rig bound with 2 bones");
+	for (int f = 0; f < 4; ++f) {
+		rig_key_set(b1, f, 0.0, f * 25.0, 0.0, 0.0, 0.0, 0.0);
+	}
+	rig_evaluate(0.0);
 	float x0 = mesh_max_x(skinned);
-	ok       = project_reskin_mesh(3);
+	rig_evaluate(3.0);
 	float x3 = mesh_max_x(skinned);
-	check(ok && fabs(x3 - x0) > 0.1, string("reskin bends the mesh (max x %.3f -> %.3f)", x0, x3));
+	check(fabs(x3 - x0) > 0.1, string("rig bends the mesh (max x %.3f -> %.3f)", x0, x3));
 	script_clip_play(skinned, 0, 3);
 	script_clip_set_frame(skinned, 2);
 	check(1, "clip play and set frame");
+	rig_remove(r);
 	script_object_remove(skinned);
 }
 
@@ -2583,7 +2572,6 @@ void main() {
 	file_font       = string("%s/test_font.ttf", tmp_root);
 	file_sound      = string("%s/test_sound.wav", tmp_root);
 	file_atlas      = string("%s/test_atlas.png", tmp_root);
-	file_skin       = string("%s/test_skin.skin", dir_mesh);
 	file_paths      = string("%s/test_paths.arm", dir_project);
 
 	iron_create_directory(tmp_root);

@@ -193,6 +193,8 @@ void import_mesh_finish_import(void *_) {
 	}
 	import_mesh_no_scale = false;
 
+	rig_adopt_skins();
+
 	if (string_equals(g_context->paint_object->base->name, "")) {
 		g_context->paint_object->base->name = "Object";
 	}
@@ -284,7 +286,6 @@ void import_mesh_make_mesh(raw_mesh_t *mesh) {
 
 	mesh_data_t *md    = mesh_data_create(raw);
 	md->_->skin_blob   = mesh->blob;
-	md->_->skin_frame  = -1;
 	md->_->owns_arrays = true;
 
 	g_context->paint_object = context_main_object();
@@ -354,7 +355,6 @@ void import_mesh_add_mesh(raw_mesh_t *mesh) {
 
 	mesh_data_t *md    = mesh_data_create(raw);
 	md->_->skin_blob   = mesh->blob;
-	md->_->skin_frame  = -1;
 	md->_->owns_arrays = true;
 
 	object_t      *parent = import_mesh_append ? NULL : g_context->paint_object->base;

@@ -16,7 +16,7 @@
 
 extern int plugins_split_by;
 buffer_t *ops_skin_blob_create(char *name, int vc, float *pos, float *nor, float *tex, int ic, uint32_t *ind, uint16_t *joints, float *weights, int jc, int fc,
-                                float *mats, int *parents, float *heads, float *tails);
+                                float *mats, int *parents, float *heads, float *tails, char *bone_names, uint32_t bone_names_len);
 raw_mesh_t *ops_skin_raw_mesh(buffer_t *blob);
 
 enum {
@@ -2529,12 +2529,57 @@ void *io_fbx_parse(char *buf, size_t size) {
 	return raw;
 }
 
-static void fbx_skin_mat(const double m[12], float *out) {
+static void fbx_skin_mat_zup(const double m[12], float *out) {
+	// Convert FBX Y-up affine matrix m (column-major 3x4) to Armory Z-up (row-major 3x4): C * m * C^-1
 	static const int   src[3] = {0, 2, 1};
 	static const float sgn[3] = {1.0f, -1.0f, 1.0f};
-	for (int r = 0; r < 3; ++r)
-		for (int c = 0; c < 4; ++c)
-			out[r * 4 + c] = sgn[r] * (float)m[c * 3 + src[r]];
+	for (int r = 0; r < 3; ++r) {
+		for (int c = 0; c < 3; ++c)
+			out[r * 4 + c] = sgn[r] * sgn[c] * (float)m[src[c] * 3 + src[r]];
+		out[r * 4 + 3] = sgn[r] * (float)m[9 + src[r]];
+	}
+}
+
+static void fbx_compute_tails(int jc, const int *parents, const float *heads, float *tails) {
+	for (int j = 0; j < jc; ++j) {
+		float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+		int   cn = 0;
+		for (int k = 0; k < jc; ++k) {
+			if (parents[k] == j) {
+				cx += heads[k * 3];
+				cy += heads[k * 3 + 1];
+				cz += heads[k * 3 + 2];
+				cn++;
+			}
+		}
+		if (cn > 0) {
+			cx /= (float)cn;
+			cy /= (float)cn;
+			cz /= (float)cn;
+			float dx = cx - heads[j * 3], dy = cy - heads[j * 3 + 1], dz = cz - heads[j * 3 + 2];
+			if (dx * dx + dy * dy + dz * dz > 1e-8f) {
+				tails[j * 3]     = cx;
+				tails[j * 3 + 1] = cy;
+				tails[j * 3 + 2] = cz;
+				continue;
+			}
+		}
+		int p = parents[j];
+		if (p >= 0) {
+			float dx = heads[j * 3] - heads[p * 3];
+			float dy = heads[j * 3 + 1] - heads[p * 3 + 1];
+			float dz = heads[j * 3 + 2] - heads[p * 3 + 2];
+			if (dx * dx + dy * dy + dz * dz > 1e-8f) {
+				tails[j * 3]     = heads[j * 3] + dx * 0.5f;
+				tails[j * 3 + 1] = heads[j * 3 + 1] + dy * 0.5f;
+				tails[j * 3 + 2] = heads[j * 3 + 2] + dz * 0.5f;
+				continue;
+			}
+		}
+		tails[j * 3]     = heads[j * 3];
+		tails[j * 3 + 1] = heads[j * 3 + 1];
+		tails[j * 3 + 2] = heads[j * 3 + 2] + 0.1f;
+	}
 }
 
 void *io_fbx_parse_skinned(char *buf, size_t size) {
@@ -2571,11 +2616,20 @@ void *io_fbx_parse_skinned(char *buf, size_t size) {
 		fbx_node_t *mn       = &sc->nodes[mi];
 		fbx_geom_t *g        = &sc->geoms[mn->geom];
 		fbx_skin_t *skin     = g->skin_idx >= 0 ? &sc->skins[g->skin_idx] : NULL;
-		int         clusters = skin ? skin->cluster_count : 0, jc = clusters + 1, nv = g->verts.count / 3;
+		int         clusters = skin ? skin->cluster_count : 0, nv = g->verts.count / 3;
 		bool        has_nor = g->normal.map != MAP_NONE && g->normal.data.count >= 3, has_tex = g->uv_count > 0;
 
-		uint16_t *cp_j = (uint16_t *)calloc((size_t)nv * 4, sizeof(uint16_t));
-		float    *cp_w = (float *)calloc((size_t)nv * 4, sizeof(float));
+		// Evaluate rest pose of all nodes before sampling animation frames
+		for (int ti = 0; ti < sc->node_count; ++ti)
+			eval_node_world(sc, sc->topo_order[ti], NULL, NULL, NULL, NULL, NULL);
+		double g0[12], g0_inv[12], g0_nor[12];
+		memcpy(g0, mn->geo_to_world, sizeof(g0));
+		mat_inv_core(g0_inv, g0, false);
+		mat_inv_core(g0_nor, g0, true);
+
+		uint16_t *cp_j          = (uint16_t *)calloc((size_t)nv * 4, sizeof(uint16_t));
+		float    *cp_w          = (float *)calloc((size_t)nv * 4, sizeof(float));
+		bool      has_unweighted = false;
 		if (skin) {
 			for (int c = 0; c < clusters; ++c) {
 				fbx_cluster_t *cl  = &sc->clusters[skin->clusters[c]];
@@ -2609,10 +2663,12 @@ void *io_fbx_parse_skinned(char *buf, size_t size) {
 					ws[k] *= inv;
 			}
 			else {
-				cp_j[vi * 4] = (uint16_t)clusters;
-				ws[0]        = 1.0f;
+				has_unweighted = true;
+				cp_j[vi * 4]   = (uint16_t)clusters;
+				ws[0]          = 1.0f;
 			}
 		}
+		int jc = clusters + (has_unweighted || clusters == 0 ? 1 : 0);
 
 		// Pre-unpack control point positions for fast quad triangulation & vertex writes
 		float *cp_p = (float *)malloc(sizeof(float) * (size_t)nv * 3);
@@ -2638,22 +2694,41 @@ void *io_fbx_parse_skinned(char *buf, size_t size) {
 				for (int vi = 0; vi < nt * 3; ++vi, ++o) {
 					uint32_t pv   = tidx[vi];
 					int      pv_i = rd_i32_u(pvi, (int)pv), cp = pv_i < 0 ? ~pv_i : pv_i;
+					float    gp[3] = {0, 0, 0}, gn[3] = {0, 0, 1};
 					if (cp >= 0 && cp < nv) {
-						memcpy(&pos[o * 3], &cp_p[cp * 3], 12);
+						memcpy(gp, &cp_p[cp * 3], 12);
 						memcpy(&joints[o * 4], &cp_j[cp * 4], 8);
 						memcpy(&weights[o * 4], &cp_w[cp * 4], 16);
 					}
 					else {
-						pos[o * 3] = pos[o * 3 + 1] = pos[o * 3 + 2] = 0;
-						joints[o * 4]                                = (uint16_t)clusters;
+						joints[o * 4]                                = (uint16_t)(jc - 1);
 						joints[o * 4 + 1] = joints[o * 4 + 2] = joints[o * 4 + 3] = 0;
 						weights[o * 4]                                            = 1.0f;
 						weights[o * 4 + 1] = weights[o * 4 + 2] = weights[o * 4 + 3] = 0;
 					}
 					if (has_nor)
-						read_vec(sc, &g->normal.data, layer_idx(sc, &g->normal, cp, (int)pv, fi), 3, &nor[o * 3]);
+						read_vec(sc, &g->normal.data, layer_idx(sc, &g->normal, cp, (int)pv, fi), 3, gn);
 					else
-						memcpy(&nor[o * 3], fn, 12);
+						memcpy(gn, fn, 12);
+					// Transform rest position and normal into Armory Z-up world space
+					double wx = g0[0] * gp[0] + g0[3] * gp[1] + g0[6] * gp[2] + g0[9];
+					double wy = g0[1] * gp[0] + g0[4] * gp[1] + g0[7] * gp[2] + g0[10];
+					double wz = g0[2] * gp[0] + g0[5] * gp[1] + g0[8] * gp[2] + g0[11];
+					pos[o * 3]     = (float)wx;
+					pos[o * 3 + 1] = (float)-wz;
+					pos[o * 3 + 2] = (float)wy;
+					double nx = g0_nor[0] * gn[0] + g0_nor[3] * gn[1] + g0_nor[6] * gn[2];
+					double ny = g0_nor[1] * gn[0] + g0_nor[4] * gn[1] + g0_nor[7] * gn[2];
+					double nz = g0_nor[2] * gn[0] + g0_nor[5] * gn[1] + g0_nor[8] * gn[2];
+					double nl = sqrt(nx * nx + ny * ny + nz * nz);
+					if (nl > 1e-12) {
+						nx /= nl;
+						ny /= nl;
+						nz /= nl;
+					}
+					nor[o * 3]     = (float)nx;
+					nor[o * 3 + 1] = (float)-nz;
+					nor[o * 3 + 2] = (float)ny;
 					if (has_tex) {
 						float uv[2];
 						read_vec(sc, &g->uvs[0].data, layer_idx(sc, &g->uvs[0], cp, (int)pv, fi), 2, uv);
@@ -2670,6 +2745,123 @@ void *io_fbx_parse_skinned(char *buf, size_t size) {
 		free(cp_p);
 		free(cp_j);
 		free(cp_w);
+
+		// Build bone hierarchy and topological order
+		int *node_to_j   = (int *)malloc(sizeof(int) * (size_t)(sc->node_count > 0 ? sc->node_count : 1));
+		int *raw_parents = (int *)malloc(sizeof(int) * (size_t)jc);
+		int *order       = (int *)malloc(sizeof(int) * (size_t)jc);
+		int *inv_order   = (int *)malloc(sizeof(int) * (size_t)jc);
+		for (int i = 0; i < sc->node_count; ++i)
+			node_to_j[i] = -1;
+		for (int c = 0; c < clusters; ++c) {
+			int bn = sc->clusters[skin->clusters[c]].bone_node;
+			if (bn >= 0 && bn < sc->node_count)
+				node_to_j[bn] = c;
+		}
+		for (int c = 0; c < jc; ++c) {
+			int pj = -1;
+			if (c < clusters) {
+				int bn = sc->clusters[skin->clusters[c]].bone_node;
+				int p  = (bn >= 0 && bn < sc->node_count) ? sc->nodes[bn].parent : -1;
+				for (int guard = 0; p >= 0 && p < sc->node_count && guard < sc->node_count; ++guard) {
+					if (node_to_j[p] >= 0) {
+						pj = node_to_j[p];
+						break;
+					}
+					p = sc->nodes[p].parent;
+				}
+			}
+			raw_parents[c] = pj;
+			inv_order[c]   = -1;
+		}
+		int placed = 0;
+		for (int pass = 0; pass < jc && placed < jc; ++pass) {
+			bool progress = false;
+			for (int c = 0; c < jc; ++c) {
+				if (inv_order[c] < 0 && (raw_parents[c] < 0 || inv_order[raw_parents[c]] >= 0)) {
+					inv_order[c]    = placed;
+					order[placed++] = c;
+					progress        = true;
+				}
+			}
+			if (!progress)
+				break;
+		}
+		for (int c = 0; c < jc; ++c) {
+			if (inv_order[c] < 0) {
+				inv_order[c]    = placed;
+				order[placed++] = c;
+			}
+		}
+		for (int i = 0; i < o * 4; ++i) {
+			if (joints[i] < (uint16_t)jc)
+				joints[i] = (uint16_t)inv_order[joints[i]];
+		}
+
+		int     *parents   = (int *)malloc(sizeof(int) * (size_t)jc);
+		float   *heads     = (float *)calloc((size_t)jc * 3, sizeof(float));
+		float   *tails     = (float *)calloc((size_t)jc * 3, sizeof(float));
+		uint32_t names_len = 0;
+		for (int j = 0; j < jc; ++j) {
+			int orig   = order[j];
+			int rp     = raw_parents[orig];
+			parents[j] = (rp >= 0 && inv_order[rp] < j) ? inv_order[rp] : -1;
+			double hx = g0[9], hy = g0[10], hz = g0[11];
+			const char *bn = NULL;
+			if (orig < clusters) {
+				fbx_cluster_t *cl = &sc->clusters[skin->clusters[orig]];
+				double         inv_g2b[12], rb[12];
+				if (mat_inv_core(inv_g2b, cl->geo_to_bone, false)) {
+					mat_mul(rb, g0, inv_g2b);
+					hx = rb[9];
+					hy = rb[10];
+					hz = rb[11];
+				}
+				else if (cl->bone_node >= 0 && cl->bone_node < sc->node_count) {
+					hx = sc->nodes[cl->bone_node].node_to_world[9];
+					hy = sc->nodes[cl->bone_node].node_to_world[10];
+					hz = sc->nodes[cl->bone_node].node_to_world[11];
+				}
+				if (cl->bone_node >= 0 && cl->bone_node < sc->node_count && sc->nodes[cl->bone_node].name != NULL && sc->nodes[cl->bone_node].name[0] != '\0')
+					bn = sc->nodes[cl->bone_node].name;
+			}
+			else if (mn->name != NULL && mn->name[0] != '\0') {
+				bn = mn->name;
+			}
+			heads[j * 3]     = (float)hx;
+			heads[j * 3 + 1] = (float)-hz;
+			heads[j * 3 + 2] = (float)hy;
+			if (bn != NULL)
+				names_len += (uint32_t)strlen(bn) + 1;
+			else {
+				char tmp[32];
+				names_len += (uint32_t)snprintf(tmp, sizeof(tmp), "Bone %d", j) + 1;
+			}
+		}
+		fbx_compute_tails(jc, parents, heads, tails);
+		char    *names = (char *)calloc(names_len > 0 ? names_len : 1, 1);
+		uint32_t noff  = 0;
+		for (int j = 0; j < jc; ++j) {
+			int         orig = order[j];
+			const char *bn   = NULL;
+			if (orig < clusters) {
+				fbx_cluster_t *cl = &sc->clusters[skin->clusters[orig]];
+				if (cl->bone_node >= 0 && cl->bone_node < sc->node_count && sc->nodes[cl->bone_node].name != NULL && sc->nodes[cl->bone_node].name[0] != '\0')
+					bn = sc->nodes[cl->bone_node].name;
+			}
+			else if (mn->name != NULL && mn->name[0] != '\0') {
+				bn = mn->name;
+			}
+			if (bn != NULL) {
+				uint32_t l = (uint32_t)strlen(bn);
+				memcpy(names + noff, bn, l);
+				noff += l + 1;
+			}
+			else {
+				int l = snprintf(names + noff, names_len - noff, "Bone %d", j);
+				noff += (uint32_t)l + 1;
+			}
+		}
 
 		fbx_stack_t *as  = sc->stack_count > 0 ? &sc->stacks[0] : NULL;
 		double       fps = sc->fps > 0 ? sc->fps : 30.0, begin = 0.0;
@@ -2714,19 +2906,33 @@ void *io_fbx_parse_skinned(char *buf, size_t size) {
 					eval_node_world(sc, ni, tp, rp, sp, prep, postp);
 				}
 			}
-			for (int c = 0; c < clusters; ++c) {
-				fbx_cluster_t *cl = &sc->clusters[skin->clusters[c]];
-				double         m[12];
-				if (cl->bone_node >= 0)
-					mat_mul(m, sc->nodes[cl->bone_node].node_to_world, cl->geo_to_bone);
-				else
-					memcpy(m, cl->geo_to_bone, sizeof(m));
-				fbx_skin_mat(m, &mats[((size_t)f * (size_t)jc + (size_t)c) * 12]);
+			for (int j = 0; j < jc; ++j) {
+				int    orig = order[j];
+				double m[12], sm[12];
+				if (orig < clusters) {
+					fbx_cluster_t *cl = &sc->clusters[skin->clusters[orig]];
+					if (cl->bone_node >= 0)
+						mat_mul(m, sc->nodes[cl->bone_node].node_to_world, cl->geo_to_bone);
+					else
+						memcpy(m, cl->geo_to_bone, sizeof(m));
+				}
+				else {
+					memcpy(m, mn->geo_to_world, sizeof(m));
+				}
+				mat_mul(sm, m, g0_inv);
+				fbx_skin_mat_zup(sm, &mats[((size_t)f * (size_t)jc + (size_t)j) * 12]);
 			}
-			fbx_skin_mat(mn->geo_to_world, &mats[((size_t)f * (size_t)jc + (size_t)clusters) * 12]);
 		}
-		buffer_t *blob = ops_skin_blob_create(mn->name, o, pos, nor, tex, o, ind, joints, weights, jc, fc, mats, NULL, NULL, NULL);
+		buffer_t *blob = ops_skin_blob_create(mn->name, o, pos, nor, tex, o, ind, joints, weights, jc, fc, mats, parents, heads, tails, names, names_len);
 		raw            = ops_skin_raw_mesh(blob);
+		free(node_to_j);
+		free(raw_parents);
+		free(order);
+		free(inv_order);
+		free(parents);
+		free(heads);
+		free(tails);
+		free(names);
 		free(pos);
 		free(nor);
 		free(tex);
