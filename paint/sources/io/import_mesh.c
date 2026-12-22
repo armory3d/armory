@@ -362,6 +362,13 @@ void import_mesh_add_mesh(raw_mesh_t *mesh) {
 	    import_mesh_append && g_project->_->materials->length > 0 ? g_project->_->materials->buffer[0]->data : g_context->paint_object->material;
 	mesh_object_t *object = scene_add_mesh_object(md, mat, parent);
 	object->base->name    = mesh->name;
+	if (import_mesh_append && g_project->_->paint_objects->length > 0) {
+		mesh_object_t *main_obj        = context_main_object();
+		object->base->transform->scale = main_obj->base->parent != NULL && main_obj->base->parent != _scene_root
+		                                     ? mat4_decompose(main_obj->base->transform->world)->scl
+		                                     : main_obj->base->transform->scale;
+		transform_build_matrix(object->base->transform);
+	}
 
 	// Ensure unique names
 	char *uname = _import_mesh_unique_name(object->base->name);
