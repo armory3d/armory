@@ -181,9 +181,9 @@ static stage_t *tab_timeline_clip_of(mesh_object_t *mesh) {
 	return NULL;
 }
 
-// A mesh clip spans its keys and its skin animation
-static i32 tab_timeline_clip_length(mesh_object_t *mesh, stage_t *stage) {
-	i32 length = ops_skin_frame_count(mesh->data->_->skin_blob);
+// A mesh clip spans its keys
+static i32 tab_timeline_clip_length(stage_t *stage) {
+	i32 length = 0;
 	if (stage != NULL && tab_timeline_mesh_keyframes != NULL) {
 		for (i32 i = 0; i < tab_timeline_mesh_keyframes->length; ++i) {
 			tab_timeline_mesh_keyframe_t *kf = tab_timeline_mesh_keyframes->buffer[i];
@@ -221,7 +221,7 @@ static mat4_t tab_timeline_nested_transform(i32 mi) {
 		if (!tab_timeline_clip_matches(stage, mesh)) {
 			continue;
 		}
-		f32                           frame = (f32)tab_timeline_clip_frame(mesh, tab_timeline_clip_length(mesh, stage));
+		f32                           frame = (f32)tab_timeline_clip_frame(mesh, tab_timeline_clip_length(stage));
 		tab_timeline_mesh_keyframe_t *prev  = NULL;
 		tab_timeline_mesh_keyframe_t *next  = NULL;
 		for (i32 i = 0; i < tab_timeline_mesh_keyframes->length; ++i) {
@@ -761,21 +761,10 @@ static void tab_timeline_load_mesh_from_keyframes(float frame_f) {
 	tab_timeline_load_mesh_keyframes(frame_f, false, frame_f);
 }
 
-// Poses each skinned mesh at the frame of its own clip
+// Poses rigs at the current frame
 static void tab_timeline_reskin(f64 nested_frame) {
 	tab_timeline_nested_frame = nested_frame;
 	rig_set_frame((f32)fmod(nested_frame, tab_timeline_max_frames));
-	bool any = false;
-	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		mesh_object_t *mesh = g_project->_->paint_objects->buffer[i];
-		if (mesh->data->_->skin_blob == NULL || !mesh->base->visible)
-			continue;
-		i32 frame = (i32)tab_timeline_clip_frame(mesh, tab_timeline_clip_length(mesh, tab_timeline_clip_of(mesh)));
-		if (project_reskin_object(mesh, frame))
-			any = true;
-	}
-	if (any)
-		project_reskin_finish();
 }
 
 i32 tab_timeline_get_frame_rate() {
@@ -799,8 +788,6 @@ void tab_timeline_clip_set_frame(mesh_object_t *mesh, i32 frame) {
 	tab_timeline_instance_t *instance = tab_timeline_instance_of(mesh);
 	instance->clip_held               = true;
 	instance->clip_hold               = frame > 0 ? frame : 0;
-	if (project_reskin_object(mesh, instance->clip_hold))
-		project_reskin_finish();
 }
 
 static void tab_timeline_save_current(i32 frame) {
@@ -2674,7 +2661,11 @@ void tab_timeline_draw(i32 *htab) {
 			if (stage != NULL && string_array_index_of(stage->layers, layer->name) < 0) {
 				continue;
 			}
-			f32 row_y  = start_y + font_h + 2 + vis_row * strip_h;
+			f32 row_y = start_y + font_h + 2 + vis_row * strip_h;
+			if (row_y + strip_h < clip_y || row_y > scrollbar_y) {
+				vis_row++;
+				continue;
+			}
 			f32 icon_y = row_y + (strip_h - icon_size) / 2.0f;
 
 			// Eye icon
@@ -2754,7 +2745,11 @@ void tab_timeline_draw(i32 *htab) {
 			if (!is_camera && stage != NULL && string_array_index_of(stage->objects, obj->name) < 0) {
 				continue;
 			}
-			f32 row_y  = start_y + font_h + 2 + vis_row * strip_h;
+			f32 row_y = start_y + font_h + 2 + vis_row * strip_h;
+			if (row_y + strip_h < clip_y || row_y > scrollbar_y) {
+				vis_row++;
+				continue;
+			}
 			f32 icon_y = row_y + (strip_h - icon_size) / 2.0f;
 
 			// Eye icon
@@ -2841,11 +2836,23 @@ void tab_timeline_draw(i32 *htab) {
 		}
 
 		// Rigs, a header row then the bones of each
-		for (i32 ri = 0; ri < tab_timeline_rig_rows() && tab_timeline_edit_stage == NULL; ++ri) {
-			i32 row = tab_timeline_bone_row0() + ri;
+		i32 rig_rows  = tab_timeline_edit_stage == NULL ? tab_timeline_rig_rows() : 0;
+		i32 bone_row0 = tab_timeline_bone_row0();
+		i32 col_limit = tab_timeline_scroll + visible + 1;
+		if (col_limit > tab_timeline_max_frames) {
+			col_limit = tab_timeline_max_frames;
+		}
+		i32   col_span    = col_limit > tab_timeline_scroll ? col_limit - tab_timeline_scroll : 0;
+		bool *header_keys = col_span > 0 ? malloc(sizeof(bool) * (size_t)col_span) : NULL;
+		for (i32 ri = 0; ri < rig_rows; ++ri) {
+			f32 row_y = start_y + font_h + 2 + vis_row * strip_h;
+			if (row_y + strip_h < clip_y || row_y > scrollbar_y) {
+				vis_row++;
+				continue;
+			}
+			i32 row = bone_row0 + ri;
 			i32 rig, b;
 			tab_timeline_row_to_rig(row, &rig, &b);
-			f32 row_y  = start_y + font_h + 2 + vis_row * strip_h;
 			f32 icon_y = row_y + (strip_h - icon_size) / 2.0f;
 			i32 depth  = b >= 0 ? 1 : 0;
 			for (i32 p = rig_at_bone_parent(rig, b); p >= 0 && depth < 8; p = rig_at_bone_parent(rig, p)) {
@@ -2871,7 +2878,10 @@ void tab_timeline_draw(i32 *htab) {
 				}
 			}
 
-			for (i32 i = tab_timeline_scroll; i < tab_timeline_scroll + visible + 1 && i < tab_timeline_max_frames; i++) {
+			if (b < 0 && header_keys != NULL) {
+				rig_at_header_keys(rig, tab_timeline_scroll, col_span, header_keys);
+			}
+			for (i32 i = tab_timeline_scroll; i < col_limit; i++) {
 				f32 x = start_x + (i - tab_timeline_scroll) * frame_w;
 				if (x < start_x) {
 					continue;
@@ -2885,7 +2895,8 @@ void tab_timeline_draw(i32 *htab) {
 					draw_set_color(sel_col);
 					draw_rect(x, row_y, frame_w - 1, strip_h - 1, 1 * UI_SCALE());
 				}
-				if (rig_at_key_exists(rig, b, i)) {
+				bool has_key = b >= 0 ? rig_at_key_exists(rig, b, i) : (header_keys != NULL && header_keys[i - tab_timeline_scroll]);
+				if (has_key) {
 					// The header row shows the frames where any bone is keyed
 					draw_set_color(g_theme->LABEL_COL);
 					draw_filled_circle(x + frame_w / 2.0f, row_y + strip_h / 2.0f, (b >= 0 ? 3.0f : 2.0f) * UI_SCALE(), 12);
@@ -2906,6 +2917,7 @@ void tab_timeline_draw(i32 *htab) {
 			tab_timeline_draw_faded_cells(empty_col_start, col_end, start_x, row_y, frame_w, strip_h, base_col, bright_col);
 			vis_row++;
 		}
+		free(header_keys);
 
 		f32 rows_end_y = start_y + font_h + 2 + vis_row * strip_h;
 		for (f32 row_y = rows_end_y; strip_h > 0 && row_y < scrollbar_y; row_y += strip_h) {
