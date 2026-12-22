@@ -469,9 +469,8 @@ void project_reskin_finish() {
 			sculpt_bake_to_mesh();
 		}
 	}
-	g_context->ddirty                = 4;
-	render_path_raytrace_ready       = false;
-	render_path_raytrace_last_envmap = NULL;
+	g_context->ddirty          = 4;
+	render_path_raytrace_ready = false;
 }
 
 static mesh_object_t_array_t *project_unwrap_objects = NULL;
