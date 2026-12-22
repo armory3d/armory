@@ -44,8 +44,10 @@ project_t *main() {
 			char *viewporter = "/usr/share/wayland-protocols/stable/viewporter/viewporter.xml";
 			char *fractional = "/usr/share/wayland-protocols/staging/fractional-scale/fractional-scale-v1.xml";
 			char *decoration = "/usr/share/wayland-protocols/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml";
-			char *tablet     = "/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml";
-			char *output     = "/usr/share/wayland-protocols/unstable/xdg-output/xdg-output-unstable-v1.xml";
+			char *tablet      = "/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml";
+			char *output      = "/usr/share/wayland-protocols/unstable/xdg-output/xdg-output-unstable-v1.xml";
+			char *constraints = "/usr/share/wayland-protocols/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml";
+			char *relative    = "/usr/share/wayland-protocols/unstable/relative-pointer/relative-pointer-unstable-v1.xml";
 			fs_ensuredir(dir);
 			fs_writefile(string("%s/xdg-shell.h", dir), os_popen(string("wayland-scanner client-header %s /dev/stdout", xdg_shell)));
 			fs_writefile(string("%s/xdg-shell.c", dir), os_popen(string("wayland-scanner private-code %s /dev/stdout", xdg_shell)));
@@ -59,6 +61,10 @@ project_t *main() {
 			fs_writefile(string("%s/tablet.c", dir), os_popen(string("wayland-scanner private-code %s /dev/stdout", tablet)));
 			fs_writefile(string("%s/xdg-output.h", dir), os_popen(string("wayland-scanner client-header %s /dev/stdout", output)));
 			fs_writefile(string("%s/xdg-output.c", dir), os_popen(string("wayland-scanner private-code %s /dev/stdout", output)));
+			fs_writefile(string("%s/pointer-constraints.h", dir), os_popen(string("wayland-scanner client-header %s /dev/stdout", constraints)));
+			fs_writefile(string("%s/pointer-constraints.c", dir), os_popen(string("wayland-scanner private-code %s /dev/stdout", constraints)));
+			fs_writefile(string("%s/relative-pointer.h", dir), os_popen(string("wayland-scanner client-header %s /dev/stdout", relative)));
+			fs_writefile(string("%s/relative-pointer.c", dir), os_popen(string("wayland-scanner private-code %s /dev/stdout", relative)));
 			add_include_dir(project, dir);
 			add_cfiles(project, string("%s/**", dir));
 			add_lib(project, "wayland-client");

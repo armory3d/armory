@@ -450,6 +450,11 @@ void iron_internal_mouse_trigger_movement(int movement_x, int movement_y) {
 	}
 }
 
+#ifdef WITH_WAYLAND
+void iron_internal_mouse_lock(void);
+void iron_internal_mouse_unlock(void);
+#endif
+
 bool iron_mouse_is_locked(void) {
 	return locked;
 }
@@ -461,6 +466,9 @@ void iron_mouse_lock() {
 	locked = true;
 	iron_mouse_get_position(&preLockX, &preLockY);
 	iron_mouse_hide();
+#ifdef WITH_WAYLAND
+	iron_internal_mouse_lock();
+#endif
 }
 
 void iron_mouse_unlock(void) {
@@ -469,6 +477,9 @@ void iron_mouse_unlock(void) {
 	}
 	moved  = false;
 	locked = false;
+#ifdef WITH_WAYLAND
+	iron_internal_mouse_unlock();
+#endif
 	iron_mouse_set_position(preLockX, preLockY);
 	iron_mouse_show();
 }
