@@ -24,6 +24,9 @@ cd armory/paint
 **Linux (x64)**
 ```bash
 ../base/make --run
+
+# If using clang-23 (the project currently expects clang-22):
+../base/make --run --cc /usr/bin/clang-23
 ```
 
 **macOS (arm64)**
