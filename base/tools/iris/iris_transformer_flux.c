@@ -3747,7 +3747,7 @@ static float *iris_transformer_forward_vulkan_resident_flux(iris_transformer_flu
 	    !vkflux_linear(txt_hidden, p->txt_in, tf->txt_in_weight, tf->txt_in_weight_bf16, txt_seq, tf->text_dim, hidden))
 		goto cleanup;
 
-	/* === Monolithic GPU batch: all blocks + final layer in one submit === */
+	/* === One GPU batch: all blocks + final layer, no CPU round trips === */
 	iris_gpu_batch_begin();
 
 	int ok = 1;
