@@ -65,6 +65,15 @@ bool neural_node_button(ui_node_t *node, char *model) {
 	return false;
 }
 
+// Remove the previous result first, so that a failed run is not mistaken for a new one
+void neural_node_exec(string_array_t *argv) {
+	char *file = string("%s%soutput.png", neural_node_dir(), PATH_SEP);
+	if (iron_file_exists(file)) {
+		iron_delete_file(file);
+	}
+	iron_exec_async(argv->buffer[0], argv->buffer);
+}
+
 void neural_node_load_result(ui_node_t *node) {
 	char *file = string("%s%soutput.png", neural_node_dir(), PATH_SEP);
 	if (iron_file_exists(file)) {

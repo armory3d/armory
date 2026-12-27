@@ -86,7 +86,7 @@ void image_to_pbr_node_run_da3(bool tile, int width, int height, void (*done)(gp
 	}
 	string_array_push(argv, NULL);
 
-	iron_exec_async(argv->buffer[0], argv->buffer);
+	neural_node_exec(argv);
 	sys_notify_on_update(image_to_pbr_node_check_result, done);
 }
 

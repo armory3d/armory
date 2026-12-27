@@ -91,7 +91,7 @@ void edit_image_node_button(i32 node_id) {
 			}
 			string_array_push(argv, NULL);
 
-			iron_exec_async(argv->buffer[0], argv->buffer);
+			neural_node_exec(argv);
 			sys_notify_on_update(neural_node_check_result, node);
 		}
 	}
