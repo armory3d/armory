@@ -22,6 +22,9 @@ typedef struct {
 	i32              type;
 	i32              gas;
 	i32              emit_frames;
+	i32              emit_start;
+	f32              emit_velocity;
+	mat4_t           emitter_world;
 	physics_cloth_t *cloth;
 	physics_ocean_t *ocean;
 	mesh_hair_t     *hair;
@@ -29,7 +32,7 @@ typedef struct {
 	i32             *particle; // Per vertex
 	i32              vertex_count;
 	mesh_fracture_t *fracture;
-	i32             *cells; // Emitter cells of a fire
+	i32             *cells; // Cells occupied by the emitter
 	i32              cell_count;
 	f32              size;
 	f32             *spark; // SIM_SPARK_FLOATS per spark
@@ -71,6 +74,7 @@ static sim_body_t    *sim_bodies      = NULL;
 static i32            sim_body_count  = 0;
 static u32            sim_key         = 0;
 static bool           sim_dirty       = true;
+static bool           sim_gas_active  = false;
 static bool           sim_player_ran  = false;
 static bool           sim_hand_moved  = false; // Keyed meshes keep the move
 static u32            sim_keys        = 0;     // Mesh keyframes the world was stepped with
@@ -127,8 +131,16 @@ static u32 sim_world_key() {
 			i32 mi = array_index_of(g_project->_->paint_objects, o);
 			key    = nodes_mesh_hash_bytes(key, &slot->uid, sizeof(i32));
 			key    = nodes_mesh_hash_bytes(key, &h, sizeof(u32));
+			// A keyed parent moves its emitter without invalidating the simulated frames.
+			bool volume = nodes_mesh_is_volume(o);
 			if (!sim_dynamic(o->base) && (mi < 0 || tab_timeline_mesh_keys_hash(mi) == 0)) {
-				key = nodes_mesh_hash_bytes(key, &o->base->transform->world, sizeof(mat4_t));
+				mat4_t *m = volume ? &o->base->transform->local : &o->base->transform->world;
+				key       = nodes_mesh_hash_bytes(key, m, sizeof(mat4_t));
+			}
+			for (object_t *a = volume ? o->base->parent : NULL; a != NULL && a != _scene_root; a = a->parent) {
+				i32 parent = array_index_of(g_project->_->paint_objects, a->ext);
+				u32 keys   = parent >= 0 ? tab_timeline_mesh_keys_hash(parent) : 0;
+				key        = keys ? nodes_mesh_hash_bytes(key, &keys, sizeof(keys)) : nodes_mesh_hash_bytes(key, &a->transform->local, sizeof(mat4_t));
 			}
 		}
 	}
@@ -238,18 +250,23 @@ static void sim_cache_frame() {
 		f->owner = malloc(s->count + 1);
 		memcpy(f->pos, s->pos, sizeof(f32) * 3 * s->count);
 		memcpy(f->owner, s->owner, s->count);
-		i32 n    = s->nx * s->ny * s->nz;
-		f->gas   = malloc(sizeof(u8 *) * (s->gas_count + 1));
-		f->flame = calloc(s->gas_count + 1, sizeof(u8 *));
+		i32 n = s->nx * s->ny * s->nz;
+		// Leave zero pages untouched outside a gas simulation's active frames.
+		i32 active_cells = sim_gas_active ? n : 0;
+		sim_gas_active   = false;
+		f->gas           = malloc(sizeof(u8 *) * (s->gas_count + 1));
+		f->flame         = calloc(s->gas_count + 1, sizeof(u8 *));
 		for (i32 g = 0; g < s->gas_count; ++g) {
-			f->gas[g] = malloc(n);
-			for (i32 c = 0; c < n; ++c) {
+			f->gas[g] = calloc(n, 1);
+			for (i32 c = 0; c < active_cells; ++c) {
 				f->gas[g][c] = (u8)(fminf(fmaxf(s->density[g][c], 0.0f), 1.0f) * 255.0f + 0.5f);
+				sim_gas_active |= f->gas[g][c] != 0;
 			}
 			if (s->flame[g] != NULL) {
-				f->flame[g] = malloc(n);
-				for (i32 c = 0; c < n; ++c) {
+				f->flame[g] = calloc(n, 1);
+				for (i32 c = 0; c < active_cells; ++c) {
 					f->flame[g][c] = (u8)(fminf(fmaxf(s->flame[g][c], 0.0f), 1.0f) * 255.0f + 0.5f);
+					sim_gas_active |= f->flame[g][c] != 0;
 				}
 			}
 		}
@@ -467,9 +484,40 @@ static void sim_add_cloth(sim_part_t *p, mesh_geo_t *g, f32 bending) {
 	free(ind);
 }
 
+// Move only the source. Gas already released remains in the world grid.
+static void sim_place_emitter(sim_part_t *p, mesh_object_t *o, mesh_geo_t *g) {
+	physics_sim_t *s         = sim_grid;
+	i32            cells     = s->nx * s->ny * s->nz;
+	u8            *inside    = malloc(cells);
+	f32            origin[3] = {s->min[0] + s->cell * 0.5f, s->min[1] + s->cell * 0.5f, s->min[2] + s->cell * 0.5f};
+	nodes_mesh_geo_voxelize(g->pos, g->ind, g->index_count, origin, s->cell, s->nx, s->ny, s->nz, inside);
+	for (i32 i = 0; i < p->cell_count; ++i) {
+		if (s->emitter[p->cells[i]] == (u32)(p->gas + 1)) {
+			s->emitter[p->cells[i]] = 0;
+		}
+	}
+	p->cell_count = 0;
+	for (i32 c = 0; c < cells; ++c) {
+		if (inside[c]) {
+			s->emitter[c]             = (u32)(p->gas + 1);
+			p->cells[p->cell_count++] = c;
+		}
+	}
+	free(inside);
+	p->emitter_world = o->base->transform->world;
+	if (p->gas < 32) {
+		vec4_t d                       = vec4_mult(mat4_up(p->emitter_world), p->emit_velocity);
+		s->emitter_vel[p->gas * 3]     = d.x;
+		s->emitter_vel[p->gas * 3 + 1] = d.y;
+		s->emitter_vel[p->gas * 3 + 2] = d.z;
+	}
+	s->emitter_dirty = 1;
+}
+
 // Starts over from frame 0
 static void sim_world_reset() {
 	sim_world_clear();
+	sim_gas_active = false;
 	tab_timeline_pose_meshes(0.0f);
 
 	// Rigid bodies
@@ -663,26 +711,18 @@ static void sim_world_reset() {
 				bool           fire = p->type == SIM_FIRE;
 				p->gas              = fire ? physics_sim_add_fire(s) : physics_sim_add_gas(s);
 				p->emit_frames      = (i32)math_max(0, math_floor(nodes_mesh_value(node, 5)));
-				i32 cells           = s->nx * s->ny * s->nz;
-				u8 *inside          = malloc(cells);
-				f32 origin[3]       = {s->min[0] + s->cell * 0.5f, s->min[1] + s->cell * 0.5f, s->min[2] + s->cell * 0.5f};
-				nodes_mesh_geo_voxelize(g->pos, g->ind, g->index_count, origin, s->cell, s->nx, s->ny, s->nz, inside);
-				if (fire) {
-					p->cells = malloc(sizeof(i32) * (cells + 1));
-				}
-				for (i32 c = 0; c < cells; ++c) {
-					if (inside[c]) {
-						s->emitter[c] = (u8)(p->gas + 1);
-						if (fire) {
-							s->flame[p->gas][c]       = 1.0f;
-							p->cells[p->cell_count++] = c;
-						}
-						else {
-							s->density[p->gas][c] = 1.0f;
-						}
+				i32 start           = fire ? 12 : 7; // Older nodes start immediately
+				p->emit_start       = node->inputs->length > start ? (i32)math_max(0, math_floor(nodes_mesh_value(node, start))) : 0;
+				p->emit_velocity    = node->inputs->length > start + 1 ? nodes_mesh_value(node, start + 1) : 0.0f;
+				p->cells            = malloc(sizeof(i32) * s->nx * s->ny * s->nz);
+				sim_place_emitter(p, o, g);
+				if (p->emit_start == 0) {
+					f32 *field = fire ? s->flame[p->gas] : s->density[p->gas];
+					for (i32 j = 0; j < p->cell_count; ++j) {
+						field[p->cells[j]] = 1.0f;
 					}
+					sim_gas_active = true;
 				}
-				free(inside);
 				if (fire) {
 					p->size       = fmaxf(mx[0] - mn[0], fmaxf(mx[1] - mn[1], mx[2] - mn[2]));
 					p->spark_rate = math_max(0.0, nodes_mesh_value(node, 10));
@@ -860,14 +900,30 @@ static void sim_world_step() {
 		}
 		u32 emit = 0;
 		for (i32 i = 0; i < sim_part_count; ++i) {
-			if (sim_parts[i].gas >= 0 && sim_parts[i].gas < 32 && frame - 1 < sim_parts[i].emit_frames) {
-				emit |= 1u << sim_parts[i].gas;
+			sim_part_t *p     = &sim_parts[i];
+			i32         first = math_max(1, p->emit_start);
+			if (p->gas < 0 || p->gas >= 32 || frame < first || frame - first >= p->emit_frames) {
+				continue;
 			}
+			mesh_object_t *o = nodes_mesh_object(p->uid);
+			if (memcmp(&p->emitter_world, &o->base->transform->world, sizeof(mat4_t)) != 0) {
+				ui_node_t  *node = ui_get_node(nodes_mesh_get(o, false)->canvas->nodes, p->node_id);
+				f32         mn[3], mx[3];
+				mesh_geo_t *g = sim_input(o, node, mn, mx);
+				sim_place_emitter(p, o, g);
+				ops_geo_free(g);
+				sim_input_end();
+			}
+			emit |= 1u << p->gas;
 		}
-		physics_sim_step(sim_grid, dt, emit);
+		if (emit || sim_gas_active || sim_grid->gas_count != sim_part_count) {
+			physics_sim_step(sim_grid, dt, emit);
+			sim_gas_active = true;
+		}
 		for (i32 i = 0; i < sim_part_count; ++i) {
-			if (sim_parts[i].type == SIM_FIRE) {
-				sim_sparks_step(&sim_parts[i], dt, frame - 1 < sim_parts[i].emit_frames);
+			sim_part_t *p = &sim_parts[i];
+			if (p->type == SIM_FIRE) {
+				sim_sparks_step(p, dt, p->gas >= 0 && p->gas < 32 && (emit & (1u << p->gas)));
 			}
 		}
 	}
