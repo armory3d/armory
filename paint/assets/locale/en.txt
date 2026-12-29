@@ -97,8 +97,10 @@ Camera Texture
 Camera Zoom Speed
 Cancel
 Capture Background
+Capture Movie
 Capture Output
 Capture Screenshot
+Capture Stage
 Capture Video
 Ceil
 Cell size in pixels

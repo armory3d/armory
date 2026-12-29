@@ -103,7 +103,18 @@ void tab_textures_delete_texture(asset_t *asset) {
 		ui_toolbar_handle->redraws = 1;
 	}
 
-	if (data_get_texture(asset->file) == scene_world->_->envmap) {
+	bool active_envmap = false;
+	for (i32 i = 0; i < g_project->stages->length; ++i) {
+		stage_t *s = g_project->stages->buffer[i];
+		if (s->envmap != NULL && string_equals(s->envmap, asset->file)) {
+			s->envmap = NULL;
+			if (s == tab_stages_get_stage()) {
+				active_envmap = true;
+			}
+		}
+	}
+
+	if (active_envmap || data_get_texture(asset->file) == scene_world->_->envmap) {
 		project_set_default_envmap();
 	}
 
@@ -204,8 +215,11 @@ bool tab_textures_is_texture_used(i32 index) {
 	}
 
 	asset_t *asset = g_project->_->assets->buffer[index];
-	if (g_project->envmap != NULL && string_equals(g_project->envmap, asset->file)) {
-		return true;
+	for (i32 i = 0; i < g_project->stages->length; ++i) {
+		stage_t *s = g_project->stages->buffer[i];
+		if (s->envmap != NULL && string_equals(s->envmap, asset->file)) {
+			return true;
+		}
 	}
 
 	for (i32 i = 0; i < g_project->_->materials->length; ++i) {

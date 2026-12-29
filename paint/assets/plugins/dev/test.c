@@ -1038,8 +1038,8 @@ void step_envmap() {
 		step_again = 1;
 		return;
 	}
-	project_t *prj = script_get_project();
-	check(prj->envmap != NULL && ends_with(prj->envmap, "test_envmap.hdr"), "envmap imported");
+	char *env = script_get_envmap();
+	check(env != NULL && ends_with(env, "test_envmap.hdr"), "envmap imported");
 	script_show_envmap(1);
 }
 
@@ -1252,8 +1252,10 @@ void step_verify_load() {
 	script_set_stage("test_stage_b");
 	ok = script_get_stage() != NULL && string_equals(script_get_stage(), "test_stage_b");
 	check(ok, "stages survived");
-	project_t *prj = script_get_project();
-	check(prj->envmap != NULL && ends_with(prj->envmap, "test_envmap.hdr"), "envmap survived");
+	check(script_get_envmap() == NULL, "stage b envmap is default");
+	script_set_stage("test_stage_a");
+	char *env = script_get_envmap();
+	check(env != NULL && ends_with(env, "test_envmap.hdr"), "envmap survived");
 }
 
 // 41 - Import one of the exported textures back in

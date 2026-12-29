@@ -322,7 +322,11 @@ void project_set_default_envmap() {
 	scene_world->strength            = 1.0;
 	g_context->envmap_angle          = 0.0;
 	g_context->show_envmap_blur      = false;
-	g_project->envmap                = NULL;
+	render_path_raytrace_last_envmap = NULL;
+	stage_t *stage                   = tab_stages_get_stage();
+	stage->envmap                    = NULL;
+	stage->envmap_angle              = 0.0;
+	stage->envmap_strength           = 1.0;
 }
 
 void project_import_material_on_file_picked(char *path) {

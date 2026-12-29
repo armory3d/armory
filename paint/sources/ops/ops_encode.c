@@ -213,7 +213,7 @@ buffer_t *ops_encode_project(project_t *raw) {
 	encoded->capacity = size;
 
 	armpack_encode_start(encoded->buffer);
-	armpack_encode_map(51);
+	armpack_encode_map(47);
 
 	armpack_encode_string("version");
 	armpack_encode_string(raw->version);
@@ -235,12 +235,6 @@ buffer_t *ops_encode_project(project_t *raw) {
 	else {
 		armpack_encode_null();
 	}
-	armpack_encode_string("envmap");
-	armpack_encode_string(raw->envmap);
-	armpack_encode_string("envmap_strength");
-	armpack_encode_f32(raw->envmap_strength);
-	armpack_encode_string("envmap_angle");
-	armpack_encode_f32(raw->envmap_angle);
 	armpack_encode_string("envmap_blur");
 	armpack_encode_bool(raw->envmap_blur);
 	armpack_encode_string("pathtrace_mode");
@@ -527,8 +521,6 @@ buffer_t *ops_encode_project(project_t *raw) {
 
 	armpack_encode_string("timeline_frame_rate");
 	armpack_encode_i32(raw->timeline_frame_rate);
-	armpack_encode_string("timeline_max_frames");
-	armpack_encode_i32(raw->timeline_max_frames);
 
 	armpack_encode_string("timeline_layers");
 	if (raw->timeline_layers != NULL) {
@@ -588,7 +580,7 @@ buffer_t *ops_encode_project(project_t *raw) {
 	if (raw->stages != NULL) {
 		armpack_encode_array(raw->stages->length);
 		for (i32 i = 0; i < raw->stages->length; ++i) {
-			armpack_encode_map(5);
+			armpack_encode_map(9);
 			armpack_encode_string("name");
 			armpack_encode_string(raw->stages->buffer[i]->name);
 			armpack_encode_string("objects");
@@ -599,6 +591,14 @@ buffer_t *ops_encode_project(project_t *raw) {
 			armpack_encode_array_string(raw->stages->buffer[i]->hidden);
 			armpack_encode_string("nested_mesh");
 			armpack_encode_string(raw->stages->buffer[i]->nested_mesh);
+			armpack_encode_string("envmap");
+			armpack_encode_string(raw->stages->buffer[i]->envmap);
+			armpack_encode_string("frame_count");
+			armpack_encode_i32(raw->stages->buffer[i]->frame_count);
+			armpack_encode_string("envmap_angle");
+			armpack_encode_f32(raw->stages->buffer[i]->envmap_angle);
+			armpack_encode_string("envmap_strength");
+			armpack_encode_f32(raw->stages->buffer[i]->envmap_strength);
 		}
 	}
 	else {

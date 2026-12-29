@@ -2,7 +2,7 @@
 #include "global.h"
 
 static i32 script_stage_index(char *name) {
-	if (g_project->stages == NULL || name == NULL) {
+	if (name == NULL) {
 		return -1;
 	}
 	for (i32 i = 0; i < g_project->stages->length; ++i) {
@@ -24,9 +24,6 @@ void script_set_stage(char *name) {
 void script_stage_create(char *name) {
 	if (name == NULL || script_stage_index(name) >= 0) {
 		return;
-	}
-	if (g_project->stages == NULL) {
-		g_project->stages = any_array_create_from_raw((void *[]){}, 0);
 	}
 	stage_t *s = tab_stages_create_stage(string_copy(name));
 	for (i32 i = 0; i < g_project->_->layers->length; ++i) {
@@ -73,8 +70,11 @@ void script_show_envmap(bool b) {
 }
 
 char *script_get_stage() {
-	stage_t *s = tab_stages_get_stage();
-	return s != NULL ? s->name : NULL;
+	return tab_stages_get_stage()->name;
+}
+
+char *script_get_envmap() {
+	return tab_stages_get_stage()->envmap;
 }
 
 void script_set_tilesheet_anim(object_t *o, char *anim) {

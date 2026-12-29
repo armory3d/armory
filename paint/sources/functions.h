@@ -704,6 +704,7 @@ void                   script_material_update(void);
 void                   script_show_envmap(bool b);
 void                   script_set_tools(i32 tools);
 char                  *script_get_stage();
+char                  *script_get_envmap();
 void                   script_set_tilesheet_anim(object_t *o, char *anim);
 void                   script_tween_to(object_t *o, vec4_t to, f32 speed);
 void                   script_timer(f32 delay, void *fn);

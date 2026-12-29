@@ -43,8 +43,7 @@ static bool tab_meshes_slot_hidden(mesh_object_t *o) {
 		p = p->parent;
 	}
 
-	stage_t *stage = tab_stages_get_stage();
-	if (stage != NULL && string_array_index_of(stage->objects, o->base->name) < 0) {
+	if (string_array_index_of(tab_stages_get_stage()->objects, o->base->name) < 0) {
 		return true;
 	}
 
@@ -243,9 +242,7 @@ static void tab_meshes_set_children_visible(object_t *parent, bool visible, bool
 			continue;
 		}
 		c->base->visible = visible;
-		if (stage != NULL) {
-			tab_stages_set_hidden(stage, c->base->name, !visible);
-		}
+		tab_stages_set_hidden(stage, c->base->name, !visible);
 		if (tab_meshes_get_linked_override(c) < 0) {
 			*merge = true;
 		}
@@ -698,7 +695,7 @@ void tab_meshes_draw_context_menu_delete(mesh_object_t *o) {
 
 	// Mesh is still used by another stage
 	stage_t *stage = tab_stages_get_stage();
-	if (stage != NULL && tab_meshes_in_other_stage(stage, mesh_name)) {
+	if (tab_meshes_in_other_stage(stage, mesh_name)) {
 		i32 idx = string_array_index_of(stage->objects, mesh_name);
 		if (idx >= 0) {
 			array_splice(stage->objects, idx, 1);

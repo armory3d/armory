@@ -12,6 +12,7 @@ gpu_texture_t *import_texture_default_importer(char *path) {
 
 void import_texture_run_on_next_frame(import_texture_data_t *itd) {
 	import_envmap_run(itd->path, itd->image);
+	free(itd->path);
 	free(itd);
 }
 
@@ -36,7 +37,7 @@ void import_texture_run(char *path, bool hdr_as_envmap) {
 			if (hdr_as_envmap && path_has_ext(path, "hdr")) {
 				gpu_texture_t         *image = data_get_texture(path);
 				import_texture_data_t *itd   = calloc(1, sizeof(import_texture_data_t));
-				itd->path                    = path;
+				itd->path                    = string_copy(path);
 				itd->image                   = image;
 				sys_notify_on_next_frame(&import_texture_run_on_next_frame, itd); // Make sure file browser process did finish
 			}
@@ -61,12 +62,13 @@ void import_texture_run(char *path, bool hdr_as_envmap) {
 		return;
 	}
 
-	any_map_set(data_cached_textures, path, image);
-	string_array_t *ar    = string_split(path, PATH_SEP);
+	char *copied = string_copy(path);
+	any_map_set(data_cached_textures, copied, image);
+	string_array_t *ar    = string_split(copied, PATH_SEP);
 	char           *name  = ar->buffer[ar->length - 1];
 	asset_t        *asset = calloc(1, sizeof(asset_t));
 	asset->name           = name;
-	asset->file           = path;
+	asset->file           = copied;
 	asset->id             = g_project->_->next_asset_id++;
 	any_array_push(g_project->_->assets, asset);
 	if (g_context->texture == NULL) {
@@ -77,9 +79,9 @@ void import_texture_run(char *path, bool hdr_as_envmap) {
 	console_info(string("%s %s", tr("Texture imported:"), name));
 
 	// Set as envmap
-	if (hdr_as_envmap && path_has_ext(path, "hdr")) {
+	if (hdr_as_envmap && path_has_ext(copied, "hdr")) {
 		import_texture_data_t *itd = calloc(1, sizeof(import_texture_data_t));
-		itd->path                  = path;
+		itd->path                  = string_copy(copied);
 		itd->image                 = image;
 		sys_notify_on_next_frame(&import_texture_run_on_next_frame, itd); // Make sure file browser process did finish
 	}

@@ -948,7 +948,6 @@ void minic_register_builtins() {
 	MINIC_S(version);
 	MINIC_O(assets, string_array_t);
 	MINIC_I(is_bgra);
-	MINIC_S(envmap);
 	MINIC_I(pathtrace_mode);
 	MINIC_F(fog_density);
 	MINIC_I(fog_color);

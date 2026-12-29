@@ -262,6 +262,18 @@ static void export_arm_push_layer_job(export_arm_layer_job_t *jobs, i32 *count, 
 	}
 }
 
+static char *export_arm_rel_path(char *relative_to, char *file) {
+	if (file == NULL) {
+		return NULL;
+	}
+#ifdef IRON_IOS
+	bool same_drive = false;
+#else
+	bool same_drive = char_at(relative_to, 0)[0] == char_at(file, 0)[0];
+#endif
+	return same_drive ? path_to_relative(relative_to, file) : file;
+}
+
 buffer_t *export_arm_encode_project(char *path) {
 	// Path is where the project is imported from, asset paths are relative to it
 
@@ -402,11 +414,6 @@ buffer_t *export_arm_encode_project(char *path) {
 	free(layer_jobs);
 
 	packed_asset_t_array_t *packed_assets = (g_project->packed_assets == NULL || g_project->packed_assets->length == 0) ? NULL : g_project->packed_assets;
-#ifdef IRON_IOS
-	bool same_drive = false;
-#else
-	bool same_drive = g_project->envmap != NULL ? char_at(relative_to, 0)[0] == char_at(g_project->envmap, 0)[0] : true;
-#endif
 
 	g_project->version                = string_copy(manifest_version_project);
 	g_project->material_groups        = mgroups;
@@ -414,9 +421,6 @@ buffer_t *export_arm_encode_project(char *path) {
 	g_project->assets                 = texture_files;
 	g_project->packed_assets          = packed_assets;
 	g_project->swatches               = g_project->swatches;
-	g_project->envmap                 = g_project->envmap != NULL ? (same_drive ? path_to_relative(relative_to, g_project->envmap) : g_project->envmap) : NULL;
-	g_project->envmap_strength        = scene_world->strength;
-	g_project->envmap_angle           = g_context->envmap_angle;
 	g_project->envmap_blur            = g_context->show_envmap_blur;
 	g_project->pathtrace_mode         = g_context->pathtrace_mode;
 	g_project->fog_density            = render_path_raytrace_fog_density;
@@ -542,15 +546,20 @@ buffer_t *export_arm_encode_project(char *path) {
 	g_project->sound_assets   = sound_files;
 	g_project->mesh_assets    = mesh_files;
 
-	tab_stages_init();
-	stage_t *stage = tab_stages_get_stage();
-	if (stage != NULL) {
-		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-			object_t *o = g_project->_->paint_objects->buffer[i]->base;
-			if (string_array_index_of(stage->objects, o->name) >= 0) {
-				tab_stages_set_hidden(stage, o->name, !o->visible);
-			}
+	stage_t *stage         = tab_stages_get_stage();
+	stage->envmap_angle    = g_context->envmap_angle;
+	stage->envmap_strength = scene_world->strength;
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		object_t *o = g_project->_->paint_objects->buffer[i]->base;
+		if (string_array_index_of(stage->objects, o->name) >= 0) {
+			tab_stages_set_hidden(stage, o->name, !o->visible);
 		}
+	}
+
+	char **saved_stage_envmaps = malloc(sizeof(char *) * g_project->stages->length);
+	for (i32 i = 0; i < g_project->stages->length; ++i) {
+		saved_stage_envmaps[i]               = g_project->stages->buffer[i]->envmap;
+		g_project->stages->buffer[i]->envmap = export_arm_rel_path(relative_to, saved_stage_envmaps[i]);
 	}
 
 	tab_timeline_export(g_project);
@@ -569,6 +578,10 @@ buffer_t *export_arm_encode_project(char *path) {
 
 	export_arm_progress(0.8);
 	buffer_t *buffer = ops_encode_project(g_project);
+	for (i32 i = 0; i < g_project->stages->length; ++i) {
+		g_project->stages->buffer[i]->envmap = saved_stage_envmaps[i];
+	}
+	free(saved_stage_envmaps);
 	nodes_mesh_export_end();
 	sim_world_export_end();
 
