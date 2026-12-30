@@ -15,6 +15,7 @@ O programu...
 Absolutní
 Přidat
 Přidat animaci
+
 Přidat vzorek
 Přidat nový vzorek
 Přidat vybranou barvu do vzorků
@@ -276,6 +277,7 @@ Vyplňovací maska
 Režim vyplnění
 Filtr
 Filtrovat textury
+
 Plochý
 Zploštit
 Křivka čísla
@@ -472,6 +474,7 @@ Nové téma
 Nová bílá maska
 Další
 Ne
+
 Žádná odpověď
 Uzel
 Náhledy uzlů
@@ -583,6 +586,9 @@ Náhodný
 Náhodnost
 Rozsah
 Poměr
+
+
+
 Nedávné
 Znovu {step}
 Odrážet
@@ -592,6 +598,7 @@ Znovu importovat síť
 Znovu importovat textury
 Relativní posun
 Odstranit
+
 Přejmenovat vrstvu
 Renderovací engine
 Přeorientováno
@@ -650,6 +657,7 @@ Vybrat skryté
 Vybrat materiál
 Vybrat viditelné
 Vybrané
+
 Citlivost
 Oddělit barvu
 Oddělit vektor

@@ -15,6 +15,7 @@ A
 Absolu
 Ajouter
 Ajouter une animation
+
 Ajouter l'échantillon
 Ajouter nouvel échantillon
 Ajouter la couleur sélectionnée aux échantillons
@@ -276,6 +277,7 @@ Masque de remplissage
 Mode de remplissage
 Filtrer
 Filtrer les textures
+
 Plat
 Aplatir
 Courbe de flottant
@@ -472,6 +474,7 @@ Nouveau thème
 Nouveau masque blanc
 Suivant
 Non
+
 Aucune réponse
 Nœud
 Aperçus de nœuds
@@ -583,6 +586,9 @@ Aléatoire
 Caractère aléatoire
 Plage
 Ratio
+
+
+
 Récent
 Refaire {step}
 Refléter
@@ -592,6 +598,7 @@ Ré-importer le maillage
 Ré-importer les textures
 Décalage relatif
 Supprimer
+
 Renommer le calque
 Rendu
 Réorienté
@@ -650,6 +657,7 @@ Sélectionner les masqués
 Sélectionner matériau
 Sélectionner les visibles
 Sélectionnés
+
 Sensibilité
 Décomposer couleur
 Décomposer vecteur
