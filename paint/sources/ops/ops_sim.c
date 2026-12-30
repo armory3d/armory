@@ -121,11 +121,13 @@ static u32 sim_world_key() {
 		if (!sim_part_active(o)) {
 			continue;
 		}
-		bool any = false;
-		for (i32 j = 0; j < slot->canvas->nodes->length && !any; ++j) {
+		ui_node_t_array_t *nodes = nodes_mesh_connected_nodes(slot->canvas, false);
+		bool               any   = false;
+		for (i32 j = 0; j < nodes->length && !any; ++j) {
 			i32 type;
-			any = sim_node_type(((ui_node_t *)slot->canvas->nodes->buffer[j])->type, &type);
+			any = sim_node_type(nodes->buffer[j]->type, &type);
 		}
+		array_delete(nodes);
 		if (any) {
 			u32 h  = nodes_mesh_hash(slot->canvas, o);
 			i32 mi = array_index_of(g_project->_->paint_objects, o);
@@ -164,12 +166,16 @@ static u32 sim_world_key() {
 static u32 sim_keys_hash() {
 	u32 key = 2166136261u;
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		mesh_object_t *mo     = g_project->_->paint_objects->buffer[i];
-		bool           drives = mo->base->_->body != NULL && !sim_dynamic(mo->base);
-		mesh_nodes_t  *slot   = (!drives && sim_part_active(mo)) ? nodes_mesh_get(mo, false) : NULL;
-		for (i32 j = 0; slot != NULL && j < slot->canvas->nodes->length && !drives; ++j) {
+		mesh_object_t     *mo     = g_project->_->paint_objects->buffer[i];
+		bool               drives = mo->base->_->body != NULL && !sim_dynamic(mo->base);
+		mesh_nodes_t      *slot   = (!drives && sim_part_active(mo)) ? nodes_mesh_get(mo, false) : NULL;
+		ui_node_t_array_t *nodes  = slot != NULL ? nodes_mesh_connected_nodes(slot->canvas, false) : NULL;
+		for (i32 j = 0; nodes != NULL && j < nodes->length && !drives; ++j) {
 			i32 type;
-			drives = sim_node_type(((ui_node_t *)slot->canvas->nodes->buffer[j])->type, &type);
+			drives = sim_node_type(nodes->buffer[j]->type, &type);
+		}
+		if (nodes != NULL) {
+			array_delete(nodes);
 		}
 		if (drives) {
 			u32 h = tab_timeline_mesh_keys_hash(i);
@@ -559,8 +565,9 @@ static void sim_world_reset() {
 		if (!sim_part_active(o)) {
 			continue;
 		}
-		for (i32 j = 0; j < slot->canvas->nodes->length && sim_part_count < 255; ++j) {
-			ui_node_t *node = slot->canvas->nodes->buffer[j];
+		ui_node_t_array_t *nodes = nodes_mesh_connected_nodes(slot->canvas, false);
+		for (i32 j = 0; j < nodes->length && sim_part_count < 255; ++j) {
+			ui_node_t *node = nodes->buffer[j];
 			i32        type;
 			if (!sim_node_type(node->type, &type)) {
 				continue;
@@ -608,6 +615,7 @@ static void sim_world_reset() {
 			ops_geo_free(g);
 			sim_input_end();
 		}
+		array_delete(nodes);
 	}
 
 	// Grid

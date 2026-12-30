@@ -1169,6 +1169,7 @@ void                      nodes_mesh_geo_copy_into(mesh_geo_t *dst, mesh_geo_t *
 void                      nodes_mesh_geo_transform(mesh_geo_t *g, mat4_t m);
 u32                       nodes_mesh_hash_bytes(u32 hash, void *data, i32 length);
 u32                       nodes_mesh_hash(ui_node_canvas_t *c, mesh_object_t *o);
+ui_node_t_array_t        *nodes_mesh_connected_nodes(ui_node_canvas_t *c, bool recurse_groups);
 mesh_object_t            *nodes_mesh_object(i32 uid);
 void                      nodes_mesh_geo_voxelize(f32 *pos, u32 *ind, i32 index_count, f32 *origin, f32 cell, i32 nx, i32 ny, i32 nz, u8 *inside);
 mesh_geo_t               *nodes_mesh_geo_modify(mesh_geo_t *g, char *type, f32 value);
