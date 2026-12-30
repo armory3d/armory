@@ -134,10 +134,14 @@ void import_envmap_run(char *path, gpu_texture_t *image) {
 	scene_world->_->radiance         = import_envmap_radiance;
 	scene_world->_->radiance_mipmaps = import_envmap_mips;
 	g_context->saved_envmap          = image;
+	g_context->envmap_loaded         = true;
 	g_context->show_envmap           = true;
 	if (g_context->show_envmap_blur) {
 		scene_world->_->envmap = scene_world->_->radiance_mipmaps->buffer[0];
 	}
-	g_context->ddirty = 2;
-	g_project->envmap = string_copy(path);
+	g_context->ddirty                = 2;
+	render_path_raytrace_last_envmap = NULL;
+	stage_t *stage                   = tab_stages_get_stage();
+	stage->envmap                    = string_copy(path);
+	stage->envmap_strength           = scene_world->strength;
 }

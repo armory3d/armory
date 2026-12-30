@@ -357,20 +357,9 @@ void render_gizmo_render_bones() {
 		return;
 	}
 	draw_scissor(base_x(), base_y(), base_w(), base_h());
-	mat4_t vp = mat4_mult_mat(scene_camera->v, scene_camera->no_jitter_p);
-	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		mesh_object_t *o = g_project->_->paint_objects->buffer[i];
-		if (o->data->_->skin_blob == NULL || !o->base->visible || (o != g_context->paint_object && !tab_meshes_is_selected(o)) || rig_mesh_bound(o)) {
-			continue;
-		}
-		i32  count = 0;
-		f32 *bones = ops_skin_bones(o->data->_->skin_blob, math_max(o->data->_->skin_frame, 0), &count);
-		render_gizmo_draw_bones(bones, count, mat4_mult_mat(o->base->transform->world_unpack, vp));
-		free(bones);
-	}
-	// Project rig
-	i32  count = 0;
-	f32 *bones = rig_bones_draw(&count);
+	mat4_t vp    = mat4_mult_mat(scene_camera->v, scene_camera->no_jitter_p);
+	i32    count = 0;
+	f32   *bones = rig_bones_draw(&count);
 	if (bones != NULL) {
 		render_gizmo_draw_bones(bones, count, vp);
 		free(bones);

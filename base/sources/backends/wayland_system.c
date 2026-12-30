@@ -25,6 +25,8 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "fractional-scale.h"
+#include "pointer-constraints.h"
+#include "relative-pointer.h"
 #include "tablet.h"
 #include "viewporter.h"
 #include "xdg-decoration.h"
@@ -57,6 +59,10 @@ static struct {
 	struct wp_fractional_scale_manager_v1 *fractional_scale_manager;
 	struct zxdg_decoration_manager_v1     *decoration_manager;
 	struct zxdg_output_manager_v1         *output_manager;
+	struct zwp_pointer_constraints_v1     *pointer_constraints;
+	struct zwp_relative_pointer_manager_v1 *relative_pointer_manager;
+	struct zwp_locked_pointer_v1          *locked_pointer;
+	struct zwp_relative_pointer_v1        *relative_pointer;
 	struct zwp_tablet_manager_v2          *tablet_manager;
 	struct zwp_tablet_tool_v2             *tool; // Tool in proximity
 	uint32_t                               tool_serial;
@@ -91,6 +97,8 @@ static struct {
 	uint32_t                               input_serial;
 	int                                    mouse_x;
 	int                                    mouse_y;
+	double                                 rel_x;
+	double                                 rel_y;
 	int                                    drag_x;
 	int                                    drag_y;
 	float                                  scroll_accum;
@@ -617,12 +625,17 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
 	wl.mouse_x        = fixed_to_pixels(x);
 	wl.mouse_y        = fixed_to_pixels(y);
 	update_cursor();
-	iron_internal_mouse_trigger_move(wl.mouse_x, wl.mouse_y);
+	if (wl.locked_pointer == NULL) {
+		iron_internal_mouse_trigger_move(wl.mouse_x, wl.mouse_y);
+	}
 }
 
 static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface) {}
 
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t x, wl_fixed_t y) {
+	if (wl.locked_pointer != NULL) {
+		return;
+	}
 	wl.mouse_x = fixed_to_pixels(x);
 	wl.mouse_y = fixed_to_pixels(y);
 	iron_internal_mouse_trigger_move(wl.mouse_x, wl.mouse_y);
@@ -689,8 +702,46 @@ static void pointer_axis_discrete(void *data, struct wl_pointer *pointer, uint32
 static const struct wl_pointer_listener pointer_listener = {pointer_enter, pointer_leave,       pointer_motion,    pointer_button,       pointer_axis,
                                                             pointer_frame, pointer_axis_source, pointer_axis_stop, pointer_axis_discrete};
 
+static void relative_pointer_motion(void *data, struct zwp_relative_pointer_v1 *rp, uint32_t utime_hi, uint32_t utime_lo, wl_fixed_t dx, wl_fixed_t dy,
+                                    wl_fixed_t dx_unaccel, wl_fixed_t dy_unaccel) {
+	wl.rel_x += wl_fixed_to_double(dx) * wl.scale120 / 120.0;
+	wl.rel_y += wl_fixed_to_double(dy) * wl.scale120 / 120.0;
+	int mx = (int)wl.rel_x;
+	int my = (int)wl.rel_y;
+	wl.rel_x -= mx;
+	wl.rel_y -= my;
+	if (mx != 0 || my != 0) {
+		iron_internal_mouse_trigger_movement(mx, my);
+	}
+}
+
+static const struct zwp_relative_pointer_v1_listener relative_pointer_listener = {relative_pointer_motion};
+
 bool iron_mouse_can_lock(void) {
-	return false;
+	return wl.pointer_constraints != NULL && wl.relative_pointer_manager != NULL && wl.pointer != NULL && wl.surface != NULL;
+}
+
+void iron_internal_mouse_lock(void) {
+	if (wl.locked_pointer == NULL && wl.pointer_constraints != NULL && wl.pointer != NULL && wl.surface != NULL) {
+		wl.locked_pointer =
+		    zwp_pointer_constraints_v1_lock_pointer(wl.pointer_constraints, wl.surface, wl.pointer, NULL, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+	}
+	if (wl.relative_pointer == NULL && wl.relative_pointer_manager != NULL && wl.pointer != NULL) {
+		wl.relative_pointer = zwp_relative_pointer_manager_v1_get_relative_pointer(wl.relative_pointer_manager, wl.pointer);
+		zwp_relative_pointer_v1_add_listener(wl.relative_pointer, &relative_pointer_listener, NULL);
+	}
+	wl.rel_x = wl.rel_y = 0.0;
+}
+
+void iron_internal_mouse_unlock(void) {
+	if (wl.relative_pointer != NULL) {
+		zwp_relative_pointer_v1_destroy(wl.relative_pointer);
+		wl.relative_pointer = NULL;
+	}
+	if (wl.locked_pointer != NULL) {
+		zwp_locked_pointer_v1_destroy(wl.locked_pointer);
+		wl.locked_pointer = NULL;
+	}
 }
 
 void iron_mouse_show() {
@@ -1169,6 +1220,12 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
 	}
 	else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
 		wl.decoration_manager = wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1);
+	}
+	else if (strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0) {
+		wl.pointer_constraints = wl_registry_bind(registry, name, &zwp_pointer_constraints_v1_interface, 1);
+	}
+	else if (strcmp(interface, zwp_relative_pointer_manager_v1_interface.name) == 0) {
+		wl.relative_pointer_manager = wl_registry_bind(registry, name, &zwp_relative_pointer_manager_v1_interface, 1);
 	}
 	else if (strcmp(interface, wl_output_interface.name) == 0 && wl.num_displays < MAXIMUM_DISPLAYS) {
 		wl_display_info_t *d = &wl.displays[wl.num_displays++];

@@ -286,8 +286,10 @@ void render_path_base_commands(void (*draw_commands)(void)) {
 	}
 	render_path_base_draw_split(draw_commands);
 	bool path_trace   = render_path_base_path_trace();
-	bool skip_gbuffer = path_trace && render_path_raytrace_frame > 0 && g_context->ddirty <= 0 && g_context->pdirty <= 0 && !g_context->foreground_event &&
-	                    !base_player && !tab_timeline_playing && !g_config->brush_live && !base_is_split();
+	bool skip_gbuffer = path_trace && !base_is_split() &&
+	                    ((base_player && render_path_raytrace_dof == 0.0f) ||
+	                     (render_path_raytrace_frame > 0 && g_context->ddirty <= 0 && g_context->pdirty <= 0 && !g_context->foreground_event &&
+	                      !tab_timeline_playing && !g_config->brush_live));
 	if (!skip_gbuffer) {
 		render_path_base_draw_gbuffer();
 	}

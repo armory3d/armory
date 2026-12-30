@@ -572,25 +572,119 @@ i32 nodes_mesh_button(ui_node_t *node, i32 button) {
 	return (i32)node->buttons->buffer[button]->default_value->buffer[0];
 }
 
-static ui_node_t_array_t *nodes_mesh_all_nodes(ui_node_canvas_t *c) {
-	ui_node_t_array_t *nodes    = any_array_create(0);
-	any_array_t       *canvases = any_array_create(0);
-	any_array_push(canvases, c);
-	for (i32 k = 0; k < canvases->length; ++k) {
-		ui_node_canvas_t *cc = canvases->buffer[k];
-		for (i32 i = 0; i < cc->nodes->length; ++i) {
-			ui_node_t *n = cc->nodes->buffer[i];
-			any_array_push(nodes, n);
-			if (string_equals(n->type, "GROUP")) {
-				node_group_t *g = nodes_mesh_get_group(n->name);
-				if (g != NULL && array_index_of(canvases, g->canvas) == -1) {
-					any_array_push(canvases, g->canvas);
+typedef struct {
+	ui_node_canvas_t *canvas;
+	ui_node_t        *node;
+	u32               key;
+} nodes_mesh_group_frame_t;
+
+typedef struct {
+	ui_node_canvas_t *canvas;
+	i32               node_id;
+	i32               socket;
+	u32               group_key;
+} nodes_mesh_visit_t;
+
+typedef struct {
+	nodes_mesh_visit_t *items;
+	i32                 length;
+	i32                 capacity;
+} nodes_mesh_visited_t;
+
+static bool nodes_mesh_visited_add(nodes_mesh_visited_t *v, ui_node_canvas_t *c, i32 node_id, i32 socket, u32 group_key) {
+	for (i32 i = 0; i < v->length; ++i) {
+		nodes_mesh_visit_t *it = &v->items[i];
+		if (it->canvas == c && it->node_id == node_id && it->socket == socket && it->group_key == group_key) {
+			return false;
+		}
+	}
+	if (v->length == v->capacity) {
+		v->capacity = v->capacity == 0 ? 32 : v->capacity * 2;
+		v->items    = realloc(v->items, (size_t)v->capacity * sizeof(nodes_mesh_visit_t));
+	}
+	v->items[v->length++] = (nodes_mesh_visit_t){.canvas = c, .node_id = node_id, .socket = socket, .group_key = group_key};
+	return true;
+}
+
+static ui_node_t *nodes_mesh_find_type(ui_node_canvas_t *c, char *type) {
+	for (i32 i = 0; c != NULL && i < c->nodes->length; ++i) {
+		if (string_equals(c->nodes->buffer[i]->type, type)) {
+			return c->nodes->buffer[i];
+		}
+	}
+	return NULL;
+}
+
+static void nodes_mesh_collect_node(ui_node_canvas_t *root, ui_node_canvas_t *c, ui_node_t *n, i32 from_socket, bool recurse_groups,
+                                    nodes_mesh_group_frame_t *frames, i32 frames_count, u32 group_key, nodes_mesh_visited_t *visited, ui_node_t_array_t *out,
+                                    i32 depth) {
+	if (n == NULL || depth > NODES_MESH_MAX_DEPTH) {
+		return;
+	}
+	if (!nodes_mesh_visited_add(visited, c, n->id, from_socket, group_key)) {
+		return;
+	}
+	if ((recurse_groups || c == root) && array_index_of(out, n) == -1) {
+		any_array_push(out, n);
+	}
+	if (string_equals(n->type, "GROUP")) {
+		node_group_t *g = nodes_mesh_get_group(n->name);
+		if (g != NULL && frames_count < NODES_MESH_MAX_DEPTH) {
+			ui_node_t *gout = nodes_mesh_find_type(g->canvas, "GROUP_OUTPUT");
+			if (gout != NULL && from_socket >= 0 && from_socket < gout->inputs->length) {
+				ui_node_link_t *l = nodes_mesh_link(g->canvas, gout, from_socket);
+				if (l != NULL) {
+					frames[frames_count] = (nodes_mesh_group_frame_t){.canvas = c, .node = n, .key = group_key};
+					u32 inner_key        = group_key * 31 + n->id + 1;
+					nodes_mesh_collect_node(root, g->canvas, ui_get_node(g->canvas->nodes, l->from_id), l->from_socket, recurse_groups, frames,
+					                        frames_count + 1, inner_key, visited, out, depth + 1);
 				}
 			}
 		}
+		return;
 	}
-	array_delete(canvases);
+	if (string_equals(n->type, "GROUP_INPUT")) {
+		if (frames_count > 0) {
+			nodes_mesh_group_frame_t f = frames[frames_count - 1];
+			if (from_socket >= 0 && from_socket < f.node->inputs->length) {
+				ui_node_link_t *l = nodes_mesh_link(f.canvas, f.node, from_socket);
+				if (l != NULL) {
+					nodes_mesh_collect_node(root, f.canvas, ui_get_node(f.canvas->nodes, l->from_id), l->from_socket, recurse_groups, frames, frames_count - 1,
+					                        f.key, visited, out, depth + 1);
+				}
+			}
+			frames[frames_count - 1] = f;
+		}
+		return;
+	}
+	for (i32 j = 0; j < n->inputs->length; ++j) {
+		ui_node_link_t *l = nodes_mesh_link(c, n, j);
+		if (l != NULL) {
+			nodes_mesh_collect_node(root, c, ui_get_node(c->nodes, l->from_id), l->from_socket, recurse_groups, frames, frames_count, group_key, visited, out,
+			                        depth + 1);
+		}
+	}
+}
+
+// Nodes reachable from MESH_OUTPUT in deterministic traversal order, independent of canvas node order
+ui_node_t_array_t *nodes_mesh_connected_nodes(ui_node_canvas_t *c, bool recurse_groups) {
+	ui_node_t_array_t *nodes  = any_array_create(0);
+	ui_node_t         *output = nodes_mesh_find_type(c, "MESH_OUTPUT");
+	if (output == NULL) {
+		return nodes;
+	}
+	ui_node_link_t *l = nodes_mesh_link(c, output, 0);
+	if (l != NULL) {
+		nodes_mesh_group_frame_t frames[NODES_MESH_MAX_DEPTH];
+		nodes_mesh_visited_t     visited = {0};
+		nodes_mesh_collect_node(c, c, ui_get_node(c->nodes, l->from_id), l->from_socket, recurse_groups, frames, 0, 0, &visited, nodes, 0);
+		free(visited.items);
+	}
 	return nodes;
+}
+
+static ui_node_t_array_t *nodes_mesh_all_nodes(ui_node_canvas_t *c) {
+	return nodes_mesh_connected_nodes(c, true);
 }
 
 static bool nodes_mesh_has_node(ui_node_canvas_t *c, char *type) {
@@ -909,86 +1003,144 @@ u32 nodes_mesh_hash_bytes(u32 hash, void *data, i32 length) {
 	return hash;
 }
 
-// Covers what changes the result, node positions are left out
-static u32 nodes_mesh_hash_canvas(u32 hash, ui_node_canvas_t *c, mesh_object_t *o, i32 depth) {
-	for (i32 i = 0; i < c->nodes->length; ++i) {
-		ui_node_t *n = c->nodes->buffer[i];
-		hash         = nodes_mesh_hash_bytes(hash, &n->id, sizeof(n->id));
-		hash         = nodes_mesh_hash_bytes(hash, n->type, string_length(n->type));
-		if (string_equals(n->type, "GROUP")) {
-			hash            = nodes_mesh_hash_bytes(hash, n->name, string_length(n->name));
-			node_group_t *g = nodes_mesh_get_group(n->name);
-			if (g != NULL && depth < NODES_MESH_MAX_DEPTH) {
-				hash = nodes_mesh_hash_canvas(hash, g->canvas, o, depth + 1);
-			}
-		}
-		if (string_equals(n->type, "MESH_OBJECT")) {
-			// Rebuild when the other mesh changes or either of the two moves
-			mesh_object_t *ref = nodes_mesh_node_object(n);
-			if (ref != NULL) {
-				mesh_data_t *data  = nodes_mesh_object_data(o, ref);
-				mat4_t       m     = nodes_mesh_object_matrix(o, ref);
-				i32          count = data->index_array->length;
-				u32          ver   = data->_->vertex_buffer != NULL ? data->_->vertex_buffer->version : 0;
-				hash               = nodes_mesh_hash_bytes(hash, &data, sizeof(data));
-				hash               = nodes_mesh_hash_bytes(hash, &count, sizeof(count));
-				hash               = nodes_mesh_hash_bytes(hash, &ver, sizeof(ver));
-				hash               = nodes_mesh_hash_bytes(hash, m.m, sizeof(f32) * 16);
-			}
-			hash = nodes_mesh_hash_bytes(hash, &ref, sizeof(ref));
-			continue;
-		}
-		if (string_equals(n->type, "MESH_SCATTER")) {
-			mesh_object_t *ref = nodes_mesh_node_object(n);
-			if (ref != NULL) {
-				i32 count = ref->data->index_array->length;
-				u32 ver   = ref->data->_->vertex_buffer != NULL ? ref->data->_->vertex_buffer->version : 0;
-				hash      = nodes_mesh_hash_bytes(hash, &ref->data, sizeof(ref->data));
-				hash      = nodes_mesh_hash_bytes(hash, &count, sizeof(count));
-				hash      = nodes_mesh_hash_bytes(hash, &ver, sizeof(ver));
-				hash      = nodes_mesh_hash_bytes(hash, ref->base->transform->world.m, sizeof(f32) * 16);
-			}
-			hash = nodes_mesh_hash_bytes(hash, &ref, sizeof(ref));
-			hash = nodes_mesh_hash_bytes(hash, o->base->transform->world.m, sizeof(f32) * 16);
-		}
-		if (string_equals(n->type, "TEX_IMAGE") || string_equals(n->type, "LAYER_MASK")) {
-			gpu_texture_t *texture = mesh_image_node_texture(n); // Reimported, replaced or swapped by undo
-			hash                   = nodes_mesh_hash_bytes(hash, &texture, sizeof(texture));
-		}
-		if (string_equals(n->type, "MESH_DISPLACE")) {
-			gpu_texture_t *texture = mesh_displace_node_texture(n);
-			hash                   = nodes_mesh_hash_bytes(hash, &texture, sizeof(texture));
-		}
-		for (i32 j = 0; j < n->inputs->length; ++j) {
-			f32_array_t *v = n->inputs->buffer[j]->default_value;
-			if (j > 0 && string_equals(n->type, "MESH_SCRIPT")) {
-				char *name = n->inputs->buffer[j]->name; // Scripts read their inputs by name
-				hash       = nodes_mesh_hash_bytes(hash, name, string_length(name));
-			}
-			if (v != NULL) {
-				hash = nodes_mesh_hash_bytes(hash, v->buffer, v->length * sizeof(f32));
-			}
-		}
-		for (i32 j = 0; j < n->buttons->length; ++j) {
-			f32_array_t *v = n->buttons->buffer[j]->default_value;
-			if (v != NULL && v->length > 0) {
-				hash = nodes_mesh_hash_bytes(hash, v->buffer, sizeof(f32));
-			}
-			u8_array_t *data = n->buttons->buffer[j]->data;
-			if (data != NULL) {
-				hash = nodes_mesh_hash_bytes(hash, data->buffer, data->length);
-			}
+static u32 nodes_mesh_hash_node(u32 hash, ui_node_canvas_t *c, ui_node_t *n, mesh_object_t *o, i32 from_socket, nodes_mesh_group_frame_t *frames,
+                                i32 frames_count, u32 group_key, nodes_mesh_visited_t *visited, i32 depth);
+
+static u32 nodes_mesh_hash_input(u32 hash, ui_node_canvas_t *c, ui_node_t *node, i32 socket, mesh_object_t *o, nodes_mesh_group_frame_t *frames,
+                                 i32 frames_count, u32 group_key, nodes_mesh_visited_t *visited, i32 depth) {
+	ui_node_link_t *l    = nodes_mesh_link(c, node, socket);
+	ui_node_t      *from = l != NULL ? ui_get_node(c->nodes, l->from_id) : NULL;
+	if (from != NULL) {
+		u8 linked = 1;
+		hash      = nodes_mesh_hash_bytes(hash, &linked, sizeof(linked));
+		hash      = nodes_mesh_hash_bytes(hash, &l->from_id, sizeof(l->from_id));
+		hash      = nodes_mesh_hash_bytes(hash, &l->from_socket, sizeof(l->from_socket));
+		return nodes_mesh_hash_node(hash, c, from, o, l->from_socket, frames, frames_count, group_key, visited, depth + 1);
+	}
+	u8 linked = 0;
+	hash      = nodes_mesh_hash_bytes(hash, &linked, sizeof(linked));
+	if (socket >= 0 && socket < node->inputs->length) {
+		f32_array_t *v = node->inputs->buffer[socket]->default_value;
+		if (v != NULL) {
+			hash = nodes_mesh_hash_bytes(hash, v->buffer, v->length * sizeof(f32));
 		}
 	}
-	for (i32 i = 0; i < c->links->length; ++i) {
-		ui_node_link_t *l = c->links->buffer[i];
-		hash              = nodes_mesh_hash_bytes(hash, &l->from_id, sizeof(i32) * 4);
+	return hash;
+}
+
+// Covers only nodes connected to MESH_OUTPUT in traversal order, independent of node positions and array order
+static u32 nodes_mesh_hash_node(u32 hash, ui_node_canvas_t *c, ui_node_t *n, mesh_object_t *o, i32 from_socket, nodes_mesh_group_frame_t *frames,
+                                i32 frames_count, u32 group_key, nodes_mesh_visited_t *visited, i32 depth) {
+	if (n == NULL || depth > NODES_MESH_MAX_DEPTH) {
+		return hash;
+	}
+	if (!nodes_mesh_visited_add(visited, c, n->id, from_socket, group_key)) {
+		return hash;
+	}
+	hash = nodes_mesh_hash_bytes(hash, &n->id, sizeof(n->id));
+	hash = nodes_mesh_hash_bytes(hash, n->type, string_length(n->type));
+	if (string_equals(n->type, "GROUP")) {
+		hash            = nodes_mesh_hash_bytes(hash, n->name, string_length(n->name));
+		node_group_t *g = nodes_mesh_get_group(n->name);
+		if (g != NULL && frames_count < NODES_MESH_MAX_DEPTH) {
+			ui_node_t *gout = nodes_mesh_find_type(g->canvas, "GROUP_OUTPUT");
+			if (gout != NULL && from_socket >= 0 && from_socket < gout->inputs->length) {
+				frames[frames_count] = (nodes_mesh_group_frame_t){.canvas = c, .node = n, .key = group_key};
+				u32 inner_key        = group_key * 31 + n->id + 1;
+				hash                 = nodes_mesh_hash_input(hash, g->canvas, gout, from_socket, o, frames, frames_count + 1, inner_key, visited, depth);
+			}
+		}
+		return hash;
+	}
+	if (string_equals(n->type, "GROUP_INPUT")) {
+		if (frames_count > 0) {
+			nodes_mesh_group_frame_t f = frames[frames_count - 1];
+			if (from_socket >= 0 && from_socket < f.node->inputs->length) {
+				hash = nodes_mesh_hash_input(hash, f.canvas, f.node, from_socket, o, frames, frames_count - 1, f.key, visited, depth);
+			}
+			frames[frames_count - 1] = f;
+		}
+		return hash;
+	}
+	if (string_equals(n->type, "MESH_OBJECT")) {
+		// Rebuild when the other mesh changes or either of the two moves
+		mesh_object_t *ref = nodes_mesh_node_object(n);
+		if (ref != NULL && o != NULL) {
+			mesh_data_t *data  = nodes_mesh_object_data(o, ref);
+			mat4_t       m     = nodes_mesh_object_matrix(o, ref);
+			i32          count = data->index_array->length;
+			u32          ver   = data->_->vertex_buffer != NULL ? data->_->vertex_buffer->version : 0;
+			hash               = nodes_mesh_hash_bytes(hash, &data, sizeof(data));
+			hash               = nodes_mesh_hash_bytes(hash, &count, sizeof(count));
+			hash               = nodes_mesh_hash_bytes(hash, &ver, sizeof(ver));
+			hash               = nodes_mesh_hash_bytes(hash, m.m, sizeof(f32) * 16);
+		}
+		hash = nodes_mesh_hash_bytes(hash, &ref, sizeof(ref));
+		return hash;
+	}
+	bool is_scatter = string_equals(n->type, "MESH_SCATTER");
+	if (is_scatter) {
+		mesh_object_t *ref = nodes_mesh_node_object(n);
+		if (ref != NULL) {
+			i32 count = ref->data->index_array->length;
+			u32 ver   = ref->data->_->vertex_buffer != NULL ? ref->data->_->vertex_buffer->version : 0;
+			hash      = nodes_mesh_hash_bytes(hash, &ref->data, sizeof(ref->data));
+			hash      = nodes_mesh_hash_bytes(hash, &count, sizeof(count));
+			hash      = nodes_mesh_hash_bytes(hash, &ver, sizeof(ver));
+			hash      = nodes_mesh_hash_bytes(hash, ref->base->transform->world.m, sizeof(f32) * 16);
+		}
+		hash = nodes_mesh_hash_bytes(hash, &ref, sizeof(ref));
+		if (o != NULL) {
+			hash = nodes_mesh_hash_bytes(hash, o->base->transform->world.m, sizeof(f32) * 16);
+		}
+	}
+	if (string_equals(n->type, "TEX_IMAGE") || string_equals(n->type, "LAYER_MASK")) {
+		gpu_texture_t *texture = mesh_image_node_texture(n); // Reimported, replaced or swapped by undo
+		hash                   = nodes_mesh_hash_bytes(hash, &texture, sizeof(texture));
+	}
+	if (string_equals(n->type, "MESH_DISPLACE")) {
+		gpu_texture_t *texture = mesh_displace_node_texture(n);
+		hash                   = nodes_mesh_hash_bytes(hash, &texture, sizeof(texture));
+	}
+	for (i32 j = 0; j < n->buttons->length; ++j) {
+		if (is_scatter && j == 0) {
+			continue; // Object ref already hashed above, index may shift on reorder
+		}
+		f32_array_t *v = n->buttons->buffer[j]->default_value;
+		if (v != NULL && v->length > 0) {
+			hash = nodes_mesh_hash_bytes(hash, v->buffer, sizeof(f32));
+		}
+		u8_array_t *data = n->buttons->buffer[j]->data;
+		if (data != NULL) {
+			hash = nodes_mesh_hash_bytes(hash, data->buffer, data->length);
+		}
+	}
+	bool is_script = string_equals(n->type, "MESH_SCRIPT");
+	i32  n_inputs  = n->inputs->length;
+	hash           = nodes_mesh_hash_bytes(hash, &n_inputs, sizeof(n_inputs));
+	for (i32 j = 0; j < n_inputs; ++j) {
+		if (j > 0 && is_script) {
+			char *name = n->inputs->buffer[j]->name; // Scripts read their inputs by name
+			char *type = n->inputs->buffer[j]->type;
+			hash       = nodes_mesh_hash_bytes(hash, name, string_length(name));
+			hash       = nodes_mesh_hash_bytes(hash, type, string_length(type));
+		}
+		hash = nodes_mesh_hash_input(hash, c, n, j, o, frames, frames_count, group_key, visited, depth);
 	}
 	return hash;
 }
 
 u32 nodes_mesh_hash(ui_node_canvas_t *c, mesh_object_t *o) {
-	return nodes_mesh_hash_canvas(2166136261u, c, o, 0);
+	u32        hash   = 2166136261u;
+	ui_node_t *output = nodes_mesh_find_type(c, "MESH_OUTPUT");
+	if (output == NULL) {
+		return hash;
+	}
+	nodes_mesh_group_frame_t frames[NODES_MESH_MAX_DEPTH];
+	nodes_mesh_visited_t     visited = {0};
+	hash                             = nodes_mesh_hash_input(hash, c, output, 0, o, frames, 0, 0, &visited, 0);
+	free(visited.items);
+	return hash;
 }
 
 // Slots
@@ -1339,58 +1491,51 @@ void nodes_mesh_request_refresh() {
 	nodes_mesh_refresh_pending = true;
 }
 
-static bool nodes_mesh_canvas_reads(ui_node_canvas_t *c, mesh_object_t *src, i32 depth) {
-	for (i32 i = 0; i < c->nodes->length; ++i) {
-		ui_node_t *n = c->nodes->buffer[i];
-		if (string_equals(n->type, "MESH_OBJECT") && nodes_mesh_node_object(n) == src) {
-			return true;
-		}
-		if (string_equals(n->type, "GROUP") && depth < NODES_MESH_MAX_DEPTH) {
-			node_group_t *g = nodes_mesh_get_group(n->name);
-			if (g != NULL && nodes_mesh_canvas_reads(g->canvas, src, depth + 1)) {
-				return true;
-			}
-		}
+static bool nodes_mesh_canvas_reads(ui_node_canvas_t *c, mesh_object_t *src) {
+	ui_node_t_array_t *nodes = nodes_mesh_connected_nodes(c, true);
+	bool               found = false;
+	for (i32 i = 0; i < nodes->length && !found; ++i) {
+		ui_node_t *n = nodes->buffer[i];
+		found        = string_equals(n->type, "MESH_OBJECT") && nodes_mesh_node_object(n) == src;
 	}
-	return false;
+	array_delete(nodes);
+	return found;
 }
 
 void nodes_mesh_source_changed(mesh_object_t *src) {
 	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t *slot = nodes_mesh_slots->buffer[i];
-		if (nodes_mesh_canvas_reads(slot->canvas, src, 0)) {
+		if (nodes_mesh_canvas_reads(slot->canvas, src)) {
 			slot->dirty                = true;
 			nodes_mesh_refresh_pending = true;
 		}
 	}
 }
 
-static bool nodes_mesh_canvas_has_side_effects(ui_node_canvas_t *c, i32 depth) {
-	for (i32 i = 0; i < c->nodes->length; ++i) {
-		ui_node_t *n = c->nodes->buffer[i];
+static bool nodes_mesh_canvas_has_side_effects(ui_node_canvas_t *c) {
+	ui_node_t_array_t *nodes = nodes_mesh_connected_nodes(c, true);
+	bool               found = false;
+	for (i32 i = 0; i < nodes->length && !found; ++i) {
+		ui_node_t *n = nodes->buffer[i];
 		if (string_equals(n->type, "MESH_SCRIPT") && n->buttons->length > 0 && n->buttons->buffer[0]->data != NULL) {
 			const char *text = (const char *)n->buttons->buffer[0]->data->buffer;
 			for (const char *p = strstr(text, "script_"); p != NULL; p = strstr(p + 7, "script_")) {
 				if (strncmp(p, "script_timeline_get_frame", 25) != 0) {
-					return true;
+					found = true;
+					break;
 				}
 			}
 		}
-		if (string_equals(n->type, "GROUP") && depth < NODES_MESH_MAX_DEPTH) {
-			node_group_t *g = nodes_mesh_get_group(n->name);
-			if (g != NULL && nodes_mesh_canvas_has_side_effects(g->canvas, depth + 1)) {
-				return true;
-			}
-		}
 	}
-	return false;
+	array_delete(nodes);
+	return found;
 }
 
 bool nodes_mesh_is_referenced_visible(mesh_object_t *target) {
 	for (i32 i = 0; nodes_mesh_slots != NULL && i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
-		if (o != NULL && o != target && o->base->visible && nodes_mesh_canvas_reads(slot->canvas, target, 0)) {
+		if (o != NULL && o != target && o->base->visible && nodes_mesh_canvas_reads(slot->canvas, target)) {
 			return true;
 		}
 	}
@@ -1424,7 +1569,7 @@ void nodes_mesh_refresh() {
 	for (i32 i = 0; i < nodes_mesh_slots->length; ++i) {
 		mesh_nodes_t  *slot = nodes_mesh_slots->buffer[i];
 		mesh_object_t *o    = nodes_mesh_object(slot->uid);
-		if (o == NULL || (!o->base->visible && !nodes_mesh_is_referenced_visible(o) && !nodes_mesh_canvas_has_side_effects(slot->canvas, 0))) {
+		if (o == NULL || (!o->base->visible && !nodes_mesh_is_referenced_visible(o) && !nodes_mesh_canvas_has_side_effects(slot->canvas))) {
 			continue;
 		}
 		// Undo swaps the textures of layers, which changes the hash of layer mask nodes
@@ -1438,8 +1583,9 @@ void nodes_mesh_refresh() {
 static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth);
 
 static void nodes_mesh_frame_update_deps(ui_node_canvas_t *c, mesh_nodes_t *self, i32 depth) {
-	for (i32 i = 0; i < c->nodes->length; ++i) {
-		ui_node_t *n = c->nodes->buffer[i];
+	ui_node_t_array_t *nodes = nodes_mesh_connected_nodes(c, true);
+	for (i32 i = 0; i < nodes->length; ++i) {
+		ui_node_t *n = nodes->buffer[i];
 		if (string_equals(n->type, "MESH_OBJECT") || string_equals(n->type, "MESH_SCATTER")) {
 			mesh_object_t *ref = nodes_mesh_node_object(n);
 			if (ref != NULL) {
@@ -1449,13 +1595,8 @@ static void nodes_mesh_frame_update_deps(ui_node_canvas_t *c, mesh_nodes_t *self
 				}
 			}
 		}
-		else if (string_equals(n->type, "GROUP") && depth < NODES_MESH_MAX_DEPTH) {
-			node_group_t *g = nodes_mesh_get_group(n->name);
-			if (g != NULL) {
-				nodes_mesh_frame_update_deps(g->canvas, self, depth + 1);
-			}
-		}
 	}
+	array_delete(nodes);
 }
 
 static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth) {
@@ -1466,7 +1607,7 @@ static void nodes_mesh_frame_update_slot(mesh_nodes_t *slot, i32 depth) {
 	if (o == NULL) {
 		return;
 	}
-	if (!o->base->visible && !nodes_mesh_is_referenced_visible(o) && !nodes_mesh_canvas_has_side_effects(slot->canvas, 0)) {
+	if (!o->base->visible && !nodes_mesh_is_referenced_visible(o) && !nodes_mesh_canvas_has_side_effects(slot->canvas)) {
 		return;
 	}
 	nodes_mesh_frame_update_deps(slot->canvas, slot, depth);

@@ -81,26 +81,13 @@ typedef struct vertex_array {
 	i16_array_t *values;
 } vertex_array_t;
 
-typedef struct skin_bone_rot {
-	i32   bone;
-	float ax;
-	float ay;
-	float az;
-	float angle;
-} skin_bone_rot_t;
-
 typedef struct mesh_data_runtime {
 	char                  *handle;
 	gpu_buffer_t          *vertex_buffer;
 	gpu_buffer_t          *index_buffer;
 	gpu_vertex_structure_t structure;
-	buffer_t              *skin_blob;          // Skinned animation
-	i32                    skin_frame;         // Frame the vertices are posed at, -1 = unknown
-	i32                    skin_pending_frame; // Frame to pose at once back in view
-	bool                   skin_pending;
-	bool                   skin_dirty; // Re-skin even if skin_frame is unchanged
-	i32                    skin_rot_count;
-	skin_bone_rot_t        skin_rots[8]; // Procedural bone rotation overrides
+	buffer_t              *skin_blob;    // Skinned mesh bound to a rig
+	bool                   skin_pending; // Re-skin once back in view
 	bool                   owns_arrays;
 	i16                   *chunk_bounds; // 6 i16 per MESH_CHUNK_INDICES: min(x,y,z), max(x,y,z)
 	i32                    chunk_count;

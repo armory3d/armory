@@ -64,12 +64,24 @@ static void import_arm_close_blob(char *path, buffer_t *b, bool mapped) {
 
 void import_arm_run_project_on_next_frame(void *_) {
 	// Once envmap is imported
-	scene_world->strength       = g_project->envmap_strength;
-	g_context->envmap_angle     = g_project->envmap_angle;
 	g_context->show_envmap_blur = g_project->envmap_blur;
 	if (g_context->show_envmap && g_context->show_envmap_blur) {
-		scene_world->_->envmap = scene_world->_->radiance_mipmaps->buffer[0];
+		scene_world->_->envmap           = scene_world->_->radiance_mipmaps->buffer[0];
+		render_path_raytrace_last_envmap = NULL;
 	}
+}
+
+static char *import_arm_resolve_envmap(char *base, char *envmap) {
+	if (envmap == NULL) {
+		return NULL;
+	}
+	envmap = data_is_abs(envmap) ? envmap : string("%s%s", base, envmap);
+#ifdef IRON_WINDOWS
+	envmap = string_copy(string_replace_all(envmap, "/", "\\"));
+#else
+	envmap = string_copy(string_replace_all(envmap, "\\", "/"));
+#endif
+	return path_normalize(envmap);
 }
 
 void import_arm_run_mesh_on_next_frame(void *_) {
@@ -107,9 +119,8 @@ static mesh_data_t_array_t *import_arm_get_mesh_datas(project_t *project, string
 			string_array_push(mesh_names, object_name);
 		}
 		else {
-			mesh_data_t *md   = mesh_data_create(raw);
-			md->_->skin_blob  = import_arm_get_mesh_skin(project, i);
-			md->_->skin_frame = -1;
+			mesh_data_t *md  = mesh_data_create(raw);
+			md->_->skin_blob = import_arm_get_mesh_skin(project, i);
 			any_array_push(mesh_datas, md);
 			string_array_push(mesh_names, md->name);
 		}
@@ -1328,6 +1339,14 @@ void import_arm_run_project(char *path) {
 
 	project->_ = g_project->_; // Carry over runtime arrays set up by project_new
 	g_project  = project;
+	if (g_project->stages == NULL || g_project->stages->length == 0) {
+		stage_t *s         = calloc(1, sizeof(stage_t));
+		s->name            = "Stage 1";
+		s->frame_count     = 200;
+		s->envmap_strength = 1.0;
+		g_project->stages  = any_array_create_from_raw((void *[]){}, 0);
+		any_array_push(g_project->stages, s);
+	}
 	if (keep_script_trust) {
 		project_scripts_trusted = was_trusted;
 	}
@@ -1344,14 +1363,8 @@ void import_arm_run_project(char *path) {
 	gpu_texture_format_t format          = l0->bpp == 8 ? GPU_TEXTURE_FORMAT_RGBA32 : GPU_TEXTURE_FORMAT_RGBA64;
 
 	char *base = path_base_dir(path);
-	if (g_project->envmap != NULL) {
-		g_project->envmap = data_is_abs(g_project->envmap) ? g_project->envmap : string("%s%s", base, g_project->envmap);
-#ifdef IRON_WINDOWS
-		g_project->envmap = string_copy(string_replace_all(g_project->envmap, "/", "\\"));
-#else
-		g_project->envmap = string_copy(string_replace_all(g_project->envmap, "\\", "/"));
-#endif
-		g_project->envmap = path_normalize(g_project->envmap);
+	for (i32 i = 0; i < g_project->stages->length; ++i) {
+		g_project->stages->buffer[i]->envmap = import_arm_resolve_envmap(base, g_project->stages->buffer[i]->envmap);
 	}
 
 	g_context->pathtrace_mode        = g_project->pathtrace_mode;
@@ -1399,8 +1412,9 @@ void import_arm_run_project(char *path) {
 		images[i].abs = abs;
 	}
 
-	bool envmap_found = false;
-	i32  decoded_end  = 0;
+	i32   stage_count        = g_project->stages->length;
+	bool *stage_envmap_found = calloc(stage_count, sizeof(bool));
+	i32   decoded_end        = 0;
 	for (i32 i = 0; i < image_count; ++i) {
 		if (i == decoded_end) {
 			decoded_end = import_arm_decode_images(images, i, image_count);
@@ -1421,16 +1435,21 @@ void import_arm_run_project(char *path) {
 		else if (im->bytes != NULL) {
 			iron_delete_blob(im->bytes);
 		}
-		if (any_map_get(data_cached_textures, abs) == NULL && !iron_file_exists(abs)) {
+		bool was_cached = any_map_get(data_cached_textures, abs) != NULL;
+		if (!was_cached && !iron_file_exists(abs)) {
 			import_arm_make_pink(abs);
 		}
-		bool missing       = !im->decoded && !iron_file_exists(abs);
-		bool hdr_as_envmap = !missing && path_has_ext(abs, "hdr") && g_project->envmap != NULL && string_equals(g_project->envmap, path_normalize(abs));
-		if (hdr_as_envmap) {
-			envmap_found = true;
+		bool  missing  = !im->decoded && !was_cached && !iron_file_exists(abs);
+		char *norm_abs = !missing ? path_normalize(abs) : NULL;
+		for (i32 si = 0; !missing && si < stage_count; ++si) {
+			stage_t *s = g_project->stages->buffer[si];
+			if (s->envmap != NULL && !stage_envmap_found[si] && string_equals(s->envmap, norm_abs)) {
+				s->envmap              = string_copy(abs);
+				stage_envmap_found[si] = true;
+			}
 		}
 		i32 assets_before = g_project->_->assets->length;
-		import_texture_run(abs, hdr_as_envmap);
+		import_texture_run(abs, false);
 		if (g_project->_->assets->length > assets_before) { // Skipped when already imported
 			g_project->_->assets->buffer[assets_before]->meta = import_arm_meta(g_project, META_CATEGORY_TEXTURE, i);
 		}
@@ -1438,10 +1457,17 @@ void import_arm_run_project(char *path) {
 		ui_header_draw_progress(0.1 + 0.7 * (0.8 * import_arm_progress_unpacked / (f32)progress_bytes + 0.2 * progress_loaded / (f32)progress_assets));
 	}
 	free(images);
-	bool envmap_missing = g_project->envmap != NULL && !envmap_found;
-	if (envmap_missing) {
-		g_project->envmap = NULL;
+	bool envmap_missing = false;
+	for (i32 si = 0; si < stage_count; ++si) {
+		stage_t *s = g_project->stages->buffer[si];
+		if (s->envmap != NULL && !stage_envmap_found[si]) {
+			s->envmap = NULL;
+			if (si == 0) {
+				envmap_missing = true;
+			}
+		}
 	}
+	free(stage_envmap_found);
 
 	if (g_project->font_assets != NULL) {
 		for (i32 i = 0; i < g_project->font_assets->length; ++i) {

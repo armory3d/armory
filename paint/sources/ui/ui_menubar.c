@@ -412,7 +412,8 @@ void ui_menubar_draw_category_items() {
 		ui_menu_align();
 		ui_slider(&p->strength, tr("Environment"), 0.0, 4.0, true, 100.0, true, UI_ALIGN_RIGHT, true);
 		if (ui_item_changed()) {
-			g_context->ddirty = 2;
+			tab_stages_get_stage()->envmap_strength = p->strength;
+			g_context->ddirty                       = 2;
 		}
 
 		f32 envmap_angle = g_context->envmap_angle / (float)math_pi() * 180.0;
@@ -426,7 +427,6 @@ void ui_menubar_draw_category_items() {
 		ui_set_next_id((ui_id_t)&g_context->envmap_angle);
 		ui_slider(&envmap_angle, tr("Environment Angle"), 0.0, 360.0, true, 1, true, UI_ALIGN_RIGHT, true);
 		bool envmap_angle_changed = ui_item_changed();
-		g_context->envmap_angle   = envmap_angle / 180.0 * math_pi();
 		if (g_ui->is_hovered) {
 			any_map_t *vars = any_map_create();
 			any_map_set(vars, "shortcut", any_map_get(g_keymap, "rotate_envmap"));
@@ -434,7 +434,9 @@ void ui_menubar_draw_category_items() {
 			map_free(vars);
 		}
 		if (envmap_angle_changed) {
-			g_context->ddirty = 2;
+			g_context->envmap_angle              = envmap_angle / 180.0 * math_pi();
+			tab_stages_get_stage()->envmap_angle = g_context->envmap_angle;
+			g_context->ddirty                    = 2;
 		}
 
 		ui_check(&g_context->split_view, string_tmp(" %s", tr("Split View")), "");

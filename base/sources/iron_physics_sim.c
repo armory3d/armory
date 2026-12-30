@@ -68,7 +68,7 @@ physics_sim_t *physics_sim_create(int nx, int ny, int nz, float cell, float *min
 		s->vel[a]     = calloc(m, sizeof(float));
 		s->mass[a]    = calloc(m, sizeof(float));
 	}
-	s->emitter          = calloc(n, 1);
+	s->emitter          = calloc(n, sizeof(uint32_t));
 	s->solid_base       = calloc(n, 1);
 	s->solid_base_vel   = calloc(n * 3, sizeof(float));
 	s->solid_base_body  = calloc(n, sizeof(void *));
@@ -679,7 +679,7 @@ static bool sim_gpu_create(physics_sim_t *s) {
 	    {SIM_GPU_SVEL, 3 * n},
 	    {SIM_GPU_SDF, cp * n},
 	    {SIM_GPU_BODY, n},
-	    {SIM_GPU_EMIT, n},
+	    {SIM_GPU_EMIT, n + 96},
 	    {SIM_GPU_CT, 8 * n},
 	    {SIM_GPU_BCELL, n},
 	    {SIM_GPU_Z, n},
@@ -752,11 +752,7 @@ static bool sim_gpu_create(physics_sim_t *s) {
 	gpu_storage_write(g->buffer, 0, g->slots, sizeof(g->slots));
 
 	// The state the cpu set up: gas sources, the initial gas, particles
-	uint32_t *u32 = malloc(sizeof(uint32_t) * (n > 9 * p ? n : 9 * p) + 4);
-	for (int c = 0; c < n; c++) {
-		u32[c] = s->emitter[c];
-	}
-	sim_gpu_write(s, SIM_GPU_EMIT, 0, u32, n);
+	s->emitter_dirty = 1;
 	for (int i = 0; i < gases; i++) {
 		sim_gpu_write(s, SIM_GPU_DENS, i * n, s->density[i], n);
 		if (s->flame[i] != NULL) {
@@ -766,7 +762,8 @@ static bool sim_gpu_create(physics_sim_t *s) {
 	sim_gpu_write(s, SIM_GPU_STIFF, 0, s->stiffness, 256);
 	if (p > 0) {
 		sim_gpu_write(s, SIM_GPU_PPOS, 0, s->pos, 3 * p);
-		float *f = (float *)u32; // Deformation starts at identity
+		uint32_t *u32 = malloc(sizeof(uint32_t) * 9 * p);
+		float    *f   = (float *)u32; // Deformation starts at identity
 		for (int i = 0; i < 9 * p; i++) {
 			f[i] = i % 9 % 4 == 0 ? 1.0f : 0.0f;
 		}
@@ -775,8 +772,8 @@ static bool sim_gpu_create(physics_sim_t *s) {
 			u32[i] = s->material[i] | (uint32_t)s->owner[i] << 8;
 		}
 		sim_gpu_write(s, SIM_GPU_PINFO, 0, u32, p);
+		free(u32);
 	}
-	free(u32);
 
 	// CFL, solids also limit by the elastic wave speed
 	for (int i = 0; i < p; i++) {
@@ -1328,9 +1325,15 @@ void physics_sim_step(physics_sim_t *s, float dt, unsigned emit) {
 		iron_log("Physics sim: no gpu compute, or the domain is too large for the gpu");
 		return;
 	}
-	sim_gpu_t *g      = s->gpu;
-	bool       marked = s->collider_version != physics_collider_version();
-	bool       pull = physics_field_any(0), wind = physics_field_any(1);
+	sim_gpu_t *g = s->gpu;
+	if (s->emitter_dirty) {
+		int n = s->nx * s->ny * s->nz;
+		sim_gpu_write(s, SIM_GPU_EMIT, 0, s->emitter, n);
+		sim_gpu_write(s, SIM_GPU_EMIT, n, s->emitter_vel, 96);
+		s->emitter_dirty = 0;
+	}
+	bool marked = s->collider_version != physics_collider_version();
+	bool pull = physics_field_any(0), wind = physics_field_any(1);
 	if (marked || pull || wind) {
 		sim_pool_start(); // Collider queries and fields on the cpu
 	}
