@@ -1584,6 +1584,7 @@ bool              shader_node_reads_frame(ui_node_t *node);
 void              save_image_node_init();
 void              save_image_node_run(ui_node_t *node, gpu_texture_t *result);
 void              repeat_node_init();
+void              neural_node_exec(string_array_t *argv);
 void              neural_node_load_result(ui_node_t *node);
 void              text_to_image_node_run(ui_node_t *node, void (*callback)(ui_node_t *));
 void              upscale_image_node_init();

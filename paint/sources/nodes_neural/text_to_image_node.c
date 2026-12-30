@@ -40,7 +40,7 @@ void text_to_image_node_run(ui_node_t *node, void (*callback)(ui_node_t *)) {
 	}
 	string_array_push(argv, NULL);
 
-	iron_exec_async(argv->buffer[0], argv->buffer);
+	neural_node_exec(argv);
 	sys_notify_on_update(callback, node);
 }
 

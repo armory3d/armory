@@ -90,7 +90,8 @@ void iris_vulkan_sgemm_q8(int transpose_a, int transpose_b, int M, int N, int K,
  * in iris_vae.c, so that path compiles and runs GPU-resident under Vulkan.
  * Tensors are device-local (VRAM) on discrete GPUs; data stays on the GPU
  * between ops. Wrap a sequence in iris_gpu_batch_begin/end to fold many
- * dispatches into a single submit.
+ * dispatches into as few submits as possible; a long batch is split so that no
+ * GPU job runs into the driver's timeout.
  * ======================================================================== */
 
 typedef struct iris_gpu_tensor *iris_gpu_tensor_t;
@@ -131,7 +132,7 @@ void iris_gpu_batch_end(void);
  * in-shader. Mirrors the subset of the Metal iris_gpu_*_bf16 surface that
  * qwen3_forward uses, but keeps activations in f32 for simplicity. Wrap a
  * whole forward pass in iris_gpu_batch_begin/end to fold every layer's
- * dispatches into a single submit (one GPU sync instead of ~150).
+ * dispatches into a few submits (instead of ~150 GPU syncs).
  *
  * Returns 1 if the resident ops are available (pipelines built), else 0.
  * ======================================================================== */

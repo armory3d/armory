@@ -102,6 +102,23 @@ extern int iris_verbose;
 
 /* ---------------------------------------------------------------------- */
 
+/* Upper bound on the work recorded into one GPU submission. Kernel drivers kill
+ * any single job that runs for too long (5 s by default on Intel Xe, 2 s TDR on
+ * Windows) and the device is lost with it, so long batches are submitted in
+ * pieces and oversized dispatches are sliced.
+ *
+ * The unit is one multiply-add of a linear layer. The value is small enough to
+ * stay far from those limits on slower GPUs too, and large enough that the extra
+ * fence waits do not show up in the total time. */
+#define VK_JOB_BUDGET ((uint64_t)64 << 30)
+
+/* Cost of one multiply-add in the other heavy shaders, relative to linear. */
+#define VK_COST_CONV 5
+#define VK_COST_ATTN 8
+
+/* Flat cost of every dispatch, bounding the number of small ops in one job. */
+#define VK_COST_DISPATCH (VK_JOB_BUDGET / 64)
+
 #define VK_OK(expr)                                                                     \
 	do {                                                                                \
 		VkResult _r = (expr);                                                           \
@@ -134,6 +151,7 @@ static struct {
 	VkDevice         device;
 	uint32_t         queue_family;
 	VkQueue          queue;
+	VkDeviceSize     storage_align; /* minStorageBufferOffsetAlignment */
 
 	VkCommandPool   cmd_pool;
 	VkCommandBuffer cmd;
@@ -159,6 +177,8 @@ static struct {
 	 * many dispatches, and one pipeline per elementwise/conv/norm kernel. */
 	int vae_available;
 	int vae_recording; /* inside iris_gpu_batch_begin/end */
+
+	uint64_t job_cost; /* work recorded into the open batch since its last submit */
 
 	/* Tensors freed mid-batch cannot have their buffers destroyed immediately:
 	 * they are still bound to the recording command buffer, and destroying a
@@ -388,15 +408,25 @@ static int buffer_ensure(vk_buffer_t *b, VkDeviceSize bytes, VkBufferUsageFlags 
 	return 1;
 }
 
+/* A failed submission (typically VK_ERROR_DEVICE_LOST after a driver timeout) is
+ * fatal: every buffer on the device is gone, and carrying on would save garbage
+ * as if it were a valid image. */
+static void submit_check(VkResult r, const char *call) {
+	if (r == VK_SUCCESS)
+		return;
+	fprintf(stderr, "\nError: %s failed (%d)%s\n", call, (int)r, r == VK_ERROR_DEVICE_LOST ? ": GPU device lost" : "");
+	exit(1);
+}
+
 /* Submit a recorded command buffer and block on the given fence. */
 static void submit_wait_buf_fence(VkCommandBuffer cmd, VkFence fence) {
 	VkSubmitInfo sub       = {0};
 	sub.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	sub.commandBufferCount = 1;
 	sub.pCommandBuffers    = &cmd;
-	vkResetFences(g.device, 1, &fence);
-	vkQueueSubmit(g.queue, 1, &sub, fence);
-	vkWaitForFences(g.device, 1, &fence, VK_TRUE, UINT64_MAX);
+	submit_check(vkResetFences(g.device, 1, &fence), "vkResetFences");
+	submit_check(vkQueueSubmit(g.queue, 1, &sub, fence), "vkQueueSubmit");
+	submit_check(vkWaitForFences(g.device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
 }
 
 /* Submit a recorded command buffer and block until it completes. */
@@ -776,10 +806,11 @@ int iris_vulkan_init(void) {
 		else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU)
 			score = 2;
 		if (score > best_score) {
-			best_score     = score;
-			g.phys         = devs[i];
-			g.queue_family = (uint32_t)cf;
-			g.discrete     = (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU);
+			best_score      = score;
+			g.phys          = devs[i];
+			g.queue_family  = (uint32_t)cf;
+			g.discrete      = (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU);
+			g.storage_align = props.limits.minStorageBufferOffsetAlignment;
 			snprintf(g.device_name, sizeof(g.device_name), "%s", props.deviceName);
 		}
 	}
@@ -1088,7 +1119,8 @@ void iris_vulkan_sgemm_q8(int transpose_a, int transpose_b, int M, int N, int K,
 /* ========================================================================
  * Resident VAE-decode tensor API (mirrors the iris_gpu_* Metal surface used
  * by vae_decode_gpu in iris_vae.c). Data stays in GPU buffers between ops;
- * iris_gpu_batch_begin/end fold many dispatches into one submit.
+ * iris_gpu_batch_begin/end fold many dispatches into few submits, each bounded
+ * by VK_JOB_BUDGET.
  * ======================================================================== */
 
 /* Allocate a resident tensor buffer (device-local on discrete, host-visible on
@@ -1146,8 +1178,12 @@ static VkDescriptorSet vae_alloc_set(void) {
 
 /* Record a single compute dispatch binding 5 storage buffers + push constants,
  * with a 2D workgroup grid (gx, gy). Shaders that use fewer than 5 bindings
- * leave the trailing ones unread. */
-static void resident_dispatch(VkPipeline pipe, const VkBuffer b[5], const void *pc, uint32_t pc_size, uint32_t gx, uint32_t gy) {
+ * leave the trailing ones unread. Buffer i is bound from byte offset
+ * first * stride[i], see slice_rows(). An open batch is submitted once it holds
+ * VK_JOB_BUDGET of work; this happens after the dispatch, as its inputs may
+ * include dyn_upload() buffers recorded just before. */
+static void resident_dispatch_slice(VkPipeline pipe, const VkBuffer b[5], const VkDeviceSize stride[5], uint32_t first, const void *pc, uint32_t pc_size,
+                                    uint32_t gx, uint32_t gy, uint64_t cost) {
 	VkCommandBuffer cmd = vae_cmd_begin();
 	VkDescriptorSet set = vae_alloc_set();
 	if (set == VK_NULL_HANDLE) {
@@ -1158,7 +1194,7 @@ static void resident_dispatch(VkPipeline pipe, const VkBuffer b[5], const void *
 	VkDescriptorBufferInfo bi[5];
 	VkWriteDescriptorSet   w[5];
 	for (int i = 0; i < 5; i++) {
-		bi[i]                = (VkDescriptorBufferInfo){b[i], 0, VK_WHOLE_SIZE};
+		bi[i]                = (VkDescriptorBufferInfo){b[i], stride[i] * first, VK_WHOLE_SIZE};
 		w[i]                 = (VkWriteDescriptorSet){0};
 		w[i].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		w[i].dstSet          = set;
@@ -1178,6 +1214,37 @@ static void resident_dispatch(VkPipeline pipe, const VkBuffer b[5], const void *
 	vkCmdDispatch(cmd, gx, gy, 1);
 
 	vae_cmd_finish();
+
+	g.job_cost += cost + VK_COST_DISPATCH;
+	if (g.vae_recording && g.job_cost >= VK_JOB_BUDGET) {
+		iris_gpu_batch_end();
+		iris_gpu_batch_begin();
+	}
+}
+
+/* Record a dispatch that is always cheap enough to run in one piece. */
+static void resident_dispatch(VkPipeline pipe, const VkBuffer b[5], const void *pc, uint32_t pc_size, uint32_t gx, uint32_t gy) {
+	const VkDeviceSize whole[5] = {0};
+	resident_dispatch_slice(pipe, b, whole, 0, pc, pc_size, gx, gy, 0);
+}
+
+static uint32_t min_u32(uint32_t a, uint32_t b) {
+	return a < b ? a : b;
+}
+
+/* Rows per slice so that an op of `rows` rows costing `cost` in total stays
+ * within VK_JOB_BUDGET per dispatch. Slices are a multiple of `tile` rows and
+ * start at a valid descriptor offset in every buffer. */
+static uint32_t slice_rows(uint64_t cost, uint32_t rows, uint32_t tile, const VkDeviceSize stride[5]) {
+	for (int i = 0; i < 5; i++)
+		while (stride[i] * tile % g.storage_align != 0)
+			tile *= 2;
+	uint64_t slices = (cost + VK_JOB_BUDGET - 1) / VK_JOB_BUDGET;
+	if (slices <= 1)
+		return rows;
+	uint32_t n = (uint32_t)((rows + slices - 1) / slices);
+	n          = (n + tile - 1) / tile * tile;
+	return n < rows ? n : rows;
 }
 
 /* Record a single compute dispatch binding 4 storage buffers + push constants.
@@ -1338,7 +1405,17 @@ iris_gpu_tensor_t iris_gpu_conv2d_f32(iris_gpu_tensor_t x, const float *weight, 
 
 	conv_pc_t pc = {(uint32_t)batch,  (uint32_t)in_ch,   (uint32_t)out_ch, (uint32_t)H,    (uint32_t)W,    (uint32_t)kH,           (uint32_t)kW,
 	                (uint32_t)stride, (uint32_t)padding, (uint32_t)outH,   (uint32_t)outW, bias ? 1u : 0u, iris_circular ? 1u : 0u};
-	vae_dispatch(g.pipe_conv2d, x->buf.buffer, wb->buffer, bias_buf, out->buf.buffer, &pc, sizeof(pc), vae_groups(out_n));
+	/* The output is planar, so a slice is a range of output channels. */
+	const VkBuffer     b[5]       = {x->buf.buffer, wb->buffer, bias_buf, out->buf.buffer, out->buf.buffer};
+	size_t             plane      = (size_t)outH * outW;
+	size_t             kernel     = (size_t)in_ch * kH * kW;
+	const VkDeviceSize strides[5] = {0, kernel * 4, bias ? 4 : 0, plane * 4, plane * 4};
+	uint64_t           ch_cost    = (uint64_t)batch * plane * kernel * VK_COST_CONV;
+	uint32_t           step       = batch == 1 ? slice_rows(ch_cost * out_ch, (uint32_t)out_ch, 1, strides) : (uint32_t)out_ch;
+	for (uint32_t c = 0; c < (uint32_t)out_ch; c += step) {
+		pc.out_ch = min_u32(step, (uint32_t)out_ch - c);
+		resident_dispatch_slice(g.pipe_conv2d, b, strides, c, &pc, sizeof(pc), vae_groups(batch * pc.out_ch * plane), 1, ch_cost * pc.out_ch);
+	}
 	return out;
 }
 
@@ -1405,25 +1482,37 @@ int iris_vk_qwen_available(void) {
 	return g.qwen_available;
 }
 
+/* out[seq, out_dim] = x[seq, in_dim] @ W^T, sliced by sequence rows. */
+static void linear_dispatch(VkPipeline pipe, iris_gpu_tensor_t out, iris_gpu_tensor_t x, VkBuffer weight, int seq, int in_dim, int out_dim) {
+	gemm_pc_t pc;
+	pc.N     = (uint32_t)out_dim;
+	pc.K     = (uint32_t)in_dim;
+	pc.lda   = (uint32_t)in_dim;
+	pc.ldb   = (uint32_t)in_dim;
+	pc.ldc   = (uint32_t)out_dim;
+	pc.ta    = 0u;
+	pc.tb    = 1u; /* C = x @ W^T (W is [out, in]) */
+	pc.alpha = 1.0f;
+	pc.beta  = 0.0f;
+
+	const VkBuffer     b[5]       = {x->buf.buffer, weight, out->buf.buffer, out->buf.buffer, out->buf.buffer};
+	const VkDeviceSize out_stride = (VkDeviceSize)out_dim * 4;
+	const VkDeviceSize strides[5] = {(VkDeviceSize)in_dim * 4, 0, out_stride, out_stride, out_stride};
+	uint64_t           row_cost   = (uint64_t)in_dim * out_dim;
+	uint32_t           step       = slice_rows(row_cost * seq, (uint32_t)seq, 16, strides);
+	for (uint32_t r = 0; r < (uint32_t)seq; r += step) {
+		pc.M = min_u32(step, (uint32_t)seq - r);
+		resident_dispatch_slice(pipe, b, strides, r, &pc, sizeof(pc), (pc.N + 15u) / 16u, (pc.M + 15u) / 16u, row_cost * pc.M);
+	}
+}
+
 void iris_vk_qwen_linear(iris_gpu_tensor_t out, iris_gpu_tensor_t x, const uint16_t *weight_bf16, int seq, int in_dim, int out_dim) {
 	if (!g.qwen_available || !out || !x || !weight_bf16)
 		return;
 	vk_buffer_t *wb = weight_get(weight_bf16, weight_bf16, (size_t)out_dim * in_dim * 2);
 	if (!wb)
 		return;
-	gemm_pc_t pc;
-	pc.M          = (uint32_t)seq;
-	pc.N          = (uint32_t)out_dim;
-	pc.K          = (uint32_t)in_dim;
-	pc.lda        = (uint32_t)in_dim;
-	pc.ldb        = (uint32_t)in_dim;
-	pc.ldc        = (uint32_t)out_dim;
-	pc.ta         = 0u;
-	pc.tb         = 1u; /* C = x @ W^T (W is [out, in]) */
-	pc.alpha      = 1.0f;
-	pc.beta       = 0.0f;
-	VkBuffer b[5] = {x->buf.buffer, wb->buffer, out->buf.buffer, out->buf.buffer, out->buf.buffer};
-	resident_dispatch(g.pipe_qwen_linear, b, &pc, sizeof(pc), ((uint32_t)out_dim + 15u) / 16u, ((uint32_t)seq + 15u) / 16u);
+	linear_dispatch(g.pipe_qwen_linear, out, x, wb->buffer, seq, in_dim, out_dim);
 }
 
 void iris_vk_qwen_linear_q8(iris_gpu_tensor_t out, iris_gpu_tensor_t x, const void *weight_q8, int seq, int in_dim, int out_dim) {
@@ -1434,19 +1523,7 @@ void iris_vk_qwen_linear_q8(iris_gpu_tensor_t out, iris_gpu_tensor_t x, const vo
 	vk_buffer_t *wb    = weight_get(weight_q8, weight_q8, bytes);
 	if (!wb)
 		return;
-	gemm_pc_t pc;
-	pc.M          = (uint32_t)seq;
-	pc.N          = (uint32_t)out_dim;
-	pc.K          = (uint32_t)in_dim;
-	pc.lda        = (uint32_t)in_dim;
-	pc.ldb        = (uint32_t)in_dim;
-	pc.ldc        = (uint32_t)out_dim;
-	pc.ta         = 0u;
-	pc.tb         = 1u; /* C = x @ W^T (W is [out, in]) */
-	pc.alpha      = 1.0f;
-	pc.beta       = 0.0f;
-	VkBuffer b[5] = {x->buf.buffer, wb->buffer, out->buf.buffer, out->buf.buffer, out->buf.buffer};
-	resident_dispatch(g.pipe_qwen_linear_q8, b, &pc, sizeof(pc), ((uint32_t)out_dim + 15u) / 16u, ((uint32_t)seq + 15u) / 16u);
+	linear_dispatch(g.pipe_qwen_linear_q8, out, x, wb->buffer, seq, in_dim, out_dim);
 }
 
 void iris_vk_qwen_rms_norm(iris_gpu_tensor_t out, iris_gpu_tensor_t x, const uint16_t *weight_bf16, int seq, int hidden, float eps) {
@@ -1714,9 +1791,16 @@ iris_gpu_tensor_t iris_gpu_linear(iris_gpu_tensor_t x, const float *W, const flo
 	else {
 		bias_buf = x->buf.buffer; /* unused by shader when has_bias == 0 */
 	}
-	res_linf32_pc_t pc   = {(uint32_t)seq_len, (uint32_t)in_dim, (uint32_t)out_dim, b_bias ? 1u : 0u};
-	VkBuffer        b[5] = {x->buf.buffer, wb->buffer, bias_buf, out->buf.buffer, out->buf.buffer};
-	resident_dispatch(g.pipe_res_linear_f32, b, &pc, sizeof(pc), ((uint32_t)out_dim + 15u) / 16u, ((uint32_t)seq_len + 15u) / 16u);
+	res_linf32_pc_t    pc         = {0, (uint32_t)in_dim, (uint32_t)out_dim, b_bias ? 1u : 0u};
+	const VkBuffer     b[5]       = {x->buf.buffer, wb->buffer, bias_buf, out->buf.buffer, out->buf.buffer};
+	const VkDeviceSize out_stride = (VkDeviceSize)out_dim * 4;
+	const VkDeviceSize strides[5] = {(VkDeviceSize)in_dim * 4, 0, 0, out_stride, out_stride};
+	uint64_t           row_cost   = (uint64_t)in_dim * out_dim;
+	uint32_t           step       = slice_rows(row_cost * seq_len, (uint32_t)seq_len, 16, strides);
+	for (uint32_t r = 0; r < (uint32_t)seq_len; r += step) {
+		pc.seq = min_u32(step, (uint32_t)seq_len - r);
+		resident_dispatch_slice(g.pipe_res_linear_f32, b, strides, r, &pc, sizeof(pc), (pc.out_dim + 15u) / 16u, (pc.seq + 15u) / 16u, row_cost * pc.seq);
+	}
 	return out;
 }
 
@@ -1726,9 +1810,18 @@ int iris_gpu_attention_fused(iris_gpu_tensor_t out, iris_gpu_tensor_t Q, iris_gp
 		return 0;
 	if (seq_q != seq_k)
 		return 0; /* full square self-attention only */
-	res_attn_pc_t pc   = {(uint32_t)seq_q, (uint32_t)num_heads, (uint32_t)head_dim, scale};
-	VkBuffer      b[5] = {Q->buf.buffer, K->buf.buffer, V->buf.buffer, out->buf.buffer, out->buf.buffer};
-	resident_dispatch(g.pipe_res_attn, b, &pc, sizeof(pc), (uint32_t)seq_q, (uint32_t)num_heads);
+	res_attn_pc_t  pc   = {(uint32_t)seq_q, (uint32_t)num_heads, (uint32_t)head_dim, scale};
+	const VkBuffer b[5] = {Q->buf.buffer, K->buf.buffer, V->buf.buffer, out->buf.buffer, out->buf.buffer};
+	/* One workgroup per (query position, head): a slice is a range of query
+	 * positions, each still attending to all pc.seq keys. */
+	const VkDeviceSize row_stride = (VkDeviceSize)num_heads * head_dim * 4;
+	const VkDeviceSize strides[5] = {row_stride, 0, 0, row_stride, row_stride};
+	uint64_t           row_cost   = (uint64_t)seq_k * num_heads * head_dim * VK_COST_ATTN;
+	uint32_t           step       = slice_rows(row_cost * seq_q, (uint32_t)seq_q, 1, strides);
+	for (uint32_t r = 0; r < (uint32_t)seq_q; r += step) {
+		uint32_t n = min_u32(step, (uint32_t)seq_q - r);
+		resident_dispatch_slice(g.pipe_res_attn, b, strides, r, &pc, sizeof(pc), n, (uint32_t)num_heads, row_cost * n);
+	}
 	return 1;
 }
 
@@ -1809,6 +1902,7 @@ void iris_gpu_batch_begin(void) {
 	bgn.flags                    = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(g.vae_cmd, &bgn);
 	g.vae_recording = 1;
+	g.job_cost      = 0;
 }
 
 void iris_gpu_batch_end(void) {

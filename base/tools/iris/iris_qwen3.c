@@ -1154,7 +1154,7 @@ static int qwen3_forward_vulkan(qwen3_model_t *model, int seq_len, const int *at
 			iris_text_progress_callback(layer_idx, model->num_layers);
 	}
 
-	/* Execute the whole stack in one submit, then read extracted outputs. */
+	/* Execute the rest of the stack, then read extracted outputs. */
 	iris_gpu_batch_end();
 
 	if (ok) {
