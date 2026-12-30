@@ -20,6 +20,8 @@ void nodes_brush_init() {
 	float_node_init();
 	vector_node_init();
 	vector_math_node_init();
+	sender_node_brush_init();
+	receiver_node_brush_init();
 
 	nodes_brush_list = any_array_create_from_raw(
 	    (void *[]){

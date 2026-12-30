@@ -506,7 +506,13 @@ typedef enum ui_node_flag {
 	UI_NODE_FLAG_COLLAPSED = 1,
 	UI_NODE_FLAG_PREVIEW   = 2,
 	UI_NODE_FLAG_CODE_HIDE = 4,
+	UI_NODE_FLAG_DOT       = 8,
 } ui_node_flag_t;
+
+typedef enum ui_dot_state {
+	UI_DOT_PARTNER = 1,
+	UI_DOT_ERROR   = 2,
+} ui_dot_state_t;
 
 typedef struct ui_node {
 	int                     id;
@@ -600,6 +606,34 @@ extern void (*ui_nodes_on_node_remove)(ui_node_t *);
 extern void (*ui_nodes_on_node_changed)(ui_node_t *);
 extern bool ui_nodes_grid_snap;
 extern int  ui_nodes_value_decimals;
+extern char *(*ui_nodes_on_dot_label)(ui_node_t *);
+extern int (*ui_nodes_on_dot_state)(ui_node_t *);
+extern void (*ui_nodes_on_dot_frame)(ui_node_canvas_t *);
+extern void (*ui_nodes_on_dot_overlay)(ui_node_canvas_t *);
+extern void (*ui_nodes_on_dot_label_double_click)(ui_node_t *);
+extern void (*ui_nodes_on_dot_label_edited)(ui_node_t *, char *);
+extern void (*ui_nodes_on_paste)(ui_node_canvas_t *, ui_node_t **, int);
+
+extern gpu_texture_t ui_socket_image;
+
+void       ui_nodes_dot_edit_label(ui_node_t *node);
+bool       ui_is_selected(ui_node_t *node);
+float      UI_DOT_SIZE();
+float      UI_DOT_STEM();
+void       ui_dot_begin_frame(ui_node_canvas_t *canvas);
+bool       ui_dot_label_was_pressed();
+bool       ui_dot_hit(ui_node_t *node);
+bool       ui_mouse_over_regular_node(ui_node_canvas_t *canvas);
+void       ui_node_draw_order(ui_node_t **nodes, int length, int *order);
+void       ui_node_draw_dot(ui_node_canvas_t *canvas, ui_node_t *node, bool overlay_pass);
+bool       ui_node_culled(ui_node_canvas_t *canvas, ui_node_t *node);
+void       ui_node_dot_center(ui_node_t *node, float *x, float *y);
+ui_node_t *ui_node_at_input(ui_node_canvas_t *canvas);
+void       ui_draw_link_dotted(float x1, float y1, float x2, float y2, uint32_t color);
+void       ui_popup(int x, int y, int w, int h, void (*commands)(ui_t *, void *, void *), void *data, void *data2);
+extern int ui_popup_h;
+extern int ui_popup_handle_node_id;
+extern void (*ui_popup_commands)(ui_t *, void *, void *);
 
 void   ui_node_canvas_encode(ui_node_canvas_t *canvas);
 size_t ui_node_canvas_encoded_size(ui_node_canvas_t *canvas);
