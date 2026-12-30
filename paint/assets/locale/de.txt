@@ -18,6 +18,7 @@ Animation hinzufügen
 Farbfeld hinzufügen
 Neues Farbfeld hinzufügen
 Gewählte Farbe zu Farbfeldern hinzufügen
+
 Alle
 Alle Verarbeitung erfolgt lokal auf dem Gerät
 Kamera über Kopf erlauben
@@ -97,8 +98,10 @@ Kameratextur
 Kamera Zoomgeschwindigkeit
 Abbrechen
 Hintergrund aufnehmen
+
 Ausgabe aufnehmen
 Bildschirmfoto aufnehmen
+
 Video aufnehmen
 Aufrunden
 Zellengröße in Pixeln
@@ -187,6 +190,8 @@ Ziel
 Detail
 Detail Roughness
 Detail Skalierung
+
+
 Diagonal
 Unterschied
 Radius erweitern
@@ -220,6 +225,7 @@ Ebene duplizieren
 Material duplizieren
 Farbfeld duplizieren
 Bearbeiten
+
 Bild bearbeiten
 Nodes bearbeiten
 Skript bearbeiten
@@ -592,6 +598,7 @@ Mesh neu importieren
 Texturen neu importieren
 Relativer Offset
 Entfernen
+
 Ebene umbenennen
 Renderer
 Umorientiert
@@ -717,6 +724,8 @@ Supersampling
 Farbfelder
 Farbfelder...
 Symmetrie
+
+
 Tangente
 Ziel
 Vorlage
@@ -859,4 +868,5 @@ Dreiecke
 Typ
 unbenannt
 x
+
 {shortcut} und Maus bewegen

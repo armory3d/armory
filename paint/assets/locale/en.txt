@@ -18,6 +18,7 @@ Add Animation
 Add Swatch
 Add new swatch
 Add picked color to swatches
+Add to all
 All
 All processing is done locally on device
 Allow Upside Down Camera
@@ -189,6 +190,8 @@ Destination
 Detail
 Detail Roughness
 Detail Scale
+Details
+Details...
 Diagonal
 Difference
 Dilate Radius
@@ -222,6 +225,7 @@ Duplicate Layer
 Duplicate Material
 Duplicate Swatch
 Edit
+Edit Details
 Edit Image
 Edit Nodes
 Edit Script
@@ -594,6 +598,7 @@ Reimport Mesh
 Reimport Textures
 Relative Offset
 Remove
+Rename
 Rename Layer
 Renderer
 Reoriented
@@ -719,6 +724,8 @@ Super Sample
 Swatches
 Swatches...
 Symmetry
+Tag
+Tags
 Tangent
 Target
 Template
@@ -861,4 +868,5 @@ triangles
 type
 untitled
 x
+{count} items
 {shortcut} and move mouse

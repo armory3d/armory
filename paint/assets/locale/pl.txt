@@ -18,6 +18,7 @@ Dodaj animację
 Dodaj próbkę
 Dodaj nową próbkę
 Dodaj wybrany kolor do próbek
+
 Wszystkie
 Wszystkie przetwarzanie odbywa się lokalnie na urządzeniu
 Zezwól na odwróconą kamerę
@@ -97,8 +98,10 @@ Tekstura kamery
 Prędkość zoomu kamery
 Anuluj
 Przechwyć tło
+
 Przechwyć wyjście
 Przechwyć zrzut ekranu
+
 Przechwyć wideo
 Zaokrąglij w górę
 Rozmiar komórki w pikselach
@@ -187,6 +190,8 @@ Cel
 Szczegóły
 Szorstkość szczegółów
 Skala szczegółów
+
+
 Ukośny
 Różnica
 Promień rozszerzenia
@@ -220,6 +225,7 @@ Duplikuj warstwę
 Duplikuj materiał
 Duplikuj próbkę koloru
 Edytuj
+
 Edytuj obraz
 Edytuj węzły
 Edytuj skrypt
@@ -592,6 +598,7 @@ Zaimportuj model ponownie
 Zaimportuj tekstury ponownie
 Przesunięcie względne
 Usuń
+
 Zmień nazwę warstwy
 Renderer
 Przeorientowany
@@ -717,6 +724,8 @@ Superpróbkowanie
 Próbki kolorów
 Próbki...
 Symetria
+
+
 Tangens
 Cel
 Szablon
@@ -859,4 +868,5 @@ trójkąty
 typ
 bez tytułu
 x
+
 {shortcut} i poruszaj myszą

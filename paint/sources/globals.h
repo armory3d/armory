@@ -11,7 +11,7 @@ char *manifest_version = "0.2alpha";
 #else
 char *manifest_version = "1.2alpha";
 #endif
-char *manifest_version_project = "27";
+char *manifest_version_project = "28";
 char *manifest_version_config  = "7";
 #ifdef IS_EDITOR
 char *manifest_url = "https://armory3d.com";
