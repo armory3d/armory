@@ -45,7 +45,7 @@ static any_array_t *tab_timeline_keyframes  = NULL;
 static i32          tab_timeline_last_frame = 0;
 
 static any_array_t *tab_timeline_mesh_keyframes      = NULL;
-static bool         tab_timeline_capturing           = false;
+bool                tab_timeline_capturing           = false;
 static bool         tab_timeline_capture_all         = false;
 static i32          tab_timeline_capture_frame       = 0;
 static i32          tab_timeline_capture_total       = 0;
@@ -1402,11 +1402,11 @@ void tab_timeline_import(project_t *raw) {
 		for (i32 i = 0; i < raw->timeline_meshes->length; ++i) {
 			timeline_mesh_keyframe_data_t *d  = raw->timeline_meshes->buffer[i];
 			tab_timeline_mesh_keyframe_t  *kf = calloc(1, sizeof(tab_timeline_mesh_keyframe_t));
-			kf->stage      = d->stage_index > 0 && d->stage_index <= raw->stages->length ? raw->stages->buffer[d->stage_index - 1] : NULL;
-			kf->frame      = d->frame;
-			kf->mesh_index = d->mesh_index;
-			kf->transform  = mat4_from_f32_array(d->transform, 0);
-			kf->tween      = d->tween;
+			kf->stage                         = d->stage_index > 0 && d->stage_index <= raw->stages->length ? raw->stages->buffer[d->stage_index - 1] : NULL;
+			kf->frame                         = d->frame;
+			kf->mesh_index                    = d->mesh_index;
+			kf->transform                     = mat4_from_f32_array(d->transform, 0);
+			kf->tween                         = d->tween;
 			any_array_push(tab_timeline_mesh_keyframes, kf);
 		}
 	}
@@ -1805,9 +1805,15 @@ static void tab_timeline_capture_end() {
 		if (idx >= 0 && idx != tab_stages_selected) {
 			tab_stages_selected = idx;
 			tab_stages_apply(prev_stage);
-			ui_dock_redraw(TAB_AREA_SIDEBAR0);
+		}
+		else {
+			tab_stages_apply_visibility(tab_stages_get_stage(), false);
 		}
 	}
+	else {
+		tab_stages_apply_visibility(tab_stages_get_stage(), false);
+	}
+	ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	if (tab_timeline_capture_camera) {
 		// Camera keys off again and back to the editor view
 		tab_timeline_capture_camera           = false;
@@ -1835,15 +1841,27 @@ static void tab_timeline_capture_on_next_frame(void *data) {
 	if (!viewport_recording) {
 		return;
 	}
+	// Keep current viewport eye visibility in the active stage before switching to render visibility
+	stage_t *cur_stage = tab_stages_get_stage();
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		object_t *o = g_project->_->paint_objects->buffer[i]->base;
+		if (string_array_index_of(cur_stage->objects, o->name) >= 0) {
+			tab_stages_set_hidden(cur_stage, o->name, !o->visible);
+		}
+	}
+	tab_timeline_capturing           = true;
 	tab_timeline_capture_all         = all;
-	tab_timeline_capture_prev_stage  = all ? tab_stages_get_stage() : NULL;
+	tab_timeline_capture_prev_stage  = all ? cur_stage : NULL;
 	tab_timeline_capture_stage_index = all ? first : tab_stages_selected;
 	tab_timeline_capture_view        = scene_camera->base->transform->local;
 	if (all && first != tab_stages_selected) {
 		tab_stages_selected = first;
 		tab_stages_apply(g_project->stages->buffer[first]);
-		ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	}
+	else {
+		tab_stages_apply_visibility(cur_stage, true);
+	}
+	ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	tab_timeline_set_frame(0);
 	tab_timeline_play_on_next_frame(NULL);
 	// Record what the player shows: a keyed camera follows its keys
@@ -1856,7 +1874,6 @@ static void tab_timeline_capture_on_next_frame(void *data) {
 		g_context->show_compass      = false;
 	}
 	tab_timeline_last_frame    = -1;
-	tab_timeline_capturing     = true;
 	tab_timeline_capture_frame = 0;
 	tab_timeline_capture_total = 0;
 	viewport_video_stepped     = true;
@@ -2364,6 +2381,7 @@ void tab_timeline_stage_edit_box_draw() {
 
 			o->base->visible = in_stage;
 			tab_stages_set_hidden(s, o->base->name, false);
+			tab_stages_set_render_hidden(s, o->base->name, false);
 			ops_mesh_visibility_changed();
 			ops_physics_apply_stage(s);
 			ui_dock_redraw(TAB_AREA_SIDEBAR0);

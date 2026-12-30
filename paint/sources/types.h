@@ -692,6 +692,7 @@ typedef struct {
 	string_array_t *objects;
 	string_array_t *layers;
 	string_array_t *hidden;
+	string_array_t *render_hidden;
 	char           *nested_mesh;
 	char           *envmap;
 	i32             frame_count;

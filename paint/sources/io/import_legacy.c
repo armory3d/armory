@@ -309,6 +309,7 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 			d->objects         = any_map_get(old, "objects");
 			d->layers          = any_map_get(old, "layers");
 			d->hidden          = any_map_get(old, "hidden");
+			d->render_hidden   = any_map_get(old, "render_hidden");
 			d->nested_mesh     = any_map_get(old, "nested_mesh");
 			d->envmap          = any_map_get(old, "envmap");
 			d->frame_count     = armpack_map_get_i32(old, "frame_count");
@@ -325,6 +326,16 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 	project->rigs               = any_map_get(old, "rigs");
 
 	return project;
+}
+
+project_t *import_arm_from_version_26(any_map_t *old) {
+	any_array_t *stages = any_map_get(old, "stages");
+	if (stages != NULL) {
+		for (i32 i = 0; i < stages->length; ++i) {
+			any_map_set(stages->buffer[i], "render_hidden", NULL);
+		}
+	}
+	return import_arm_from_map_to_arm(old);
 }
 
 project_t *import_arm_from_version_25(any_map_t *old) {
@@ -346,7 +357,7 @@ project_t *import_arm_from_version_25(any_map_t *old) {
 		armpack_map_set_f32(stages->buffer[i], "envmap_angle", envmap_angle);
 		armpack_map_set_f32(stages->buffer[i], "envmap_strength", envmap_strength);
 	}
-	return import_arm_from_map_to_arm(old);
+	return import_arm_from_version_26(old);
 }
 
 project_t *import_arm_from_version_24(any_map_t *old) {
@@ -578,7 +589,7 @@ project_t *import_arm_from_old(buffer_t *b) {
 	    import_arm_from_version_10, import_arm_from_version_11, import_arm_from_version_12, import_arm_from_version_13, import_arm_from_version_14,
 	    import_arm_from_version_15, import_arm_from_version_16, import_arm_from_version_17, import_arm_from_version_18, import_arm_from_version_19,
 	    import_arm_from_version_20, import_arm_from_version_21, import_arm_from_version_22, import_arm_from_version_23, import_arm_from_version_24,
-	    import_arm_from_version_25,
+	    import_arm_from_version_25, import_arm_from_version_26,
 	};
 	for (i32 v = sizeof(fns) / sizeof(fns[0]) - 1; v >= 0; --v) {
 		if (import_arm_is_version(b, i32_to_string(v))) {

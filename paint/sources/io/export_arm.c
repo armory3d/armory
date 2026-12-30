@@ -549,10 +549,12 @@ buffer_t *export_arm_encode_project(char *path) {
 	stage_t *stage         = tab_stages_get_stage();
 	stage->envmap_angle    = g_context->envmap_angle;
 	stage->envmap_strength = scene_world->strength;
-	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
-		object_t *o = g_project->_->paint_objects->buffer[i]->base;
-		if (string_array_index_of(stage->objects, o->name) >= 0) {
-			tab_stages_set_hidden(stage, o->name, !o->visible);
+	if (!tab_timeline_capturing) {
+		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+			object_t *o = g_project->_->paint_objects->buffer[i]->base;
+			if (string_array_index_of(stage->objects, o->name) >= 0) {
+				tab_stages_set_hidden(stage, o->name, !o->visible);
+			}
 		}
 	}
 

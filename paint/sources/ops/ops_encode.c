@@ -580,7 +580,7 @@ buffer_t *ops_encode_project(project_t *raw) {
 	if (raw->stages != NULL) {
 		armpack_encode_array(raw->stages->length);
 		for (i32 i = 0; i < raw->stages->length; ++i) {
-			armpack_encode_map(9);
+			armpack_encode_map(10);
 			armpack_encode_string("name");
 			armpack_encode_string(raw->stages->buffer[i]->name);
 			armpack_encode_string("objects");
@@ -589,6 +589,8 @@ buffer_t *ops_encode_project(project_t *raw) {
 			armpack_encode_array_string(raw->stages->buffer[i]->layers);
 			armpack_encode_string("hidden");
 			armpack_encode_array_string(raw->stages->buffer[i]->hidden);
+			armpack_encode_string("render_hidden");
+			armpack_encode_array_string(raw->stages->buffer[i]->render_hidden);
 			armpack_encode_string("nested_mesh");
 			armpack_encode_string(raw->stages->buffer[i]->nested_mesh);
 			armpack_encode_string("envmap");

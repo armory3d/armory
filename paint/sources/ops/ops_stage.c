@@ -10,6 +10,7 @@ stage_t *tab_stages_create_stage(char *name) {
 	s->objects         = string_array_create(0);
 	s->layers          = string_array_create(0);
 	s->hidden          = string_array_create(0);
+	s->render_hidden   = string_array_create(0);
 	s->frame_count     = 200;
 	s->envmap_strength = 1.0;
 	return s;
@@ -21,6 +22,9 @@ static void tab_stages_populate(stage_t *s) {
 	}
 	if (s->hidden == NULL) {
 		s->hidden = string_array_create(0);
+	}
+	if (s->render_hidden == NULL) {
+		s->render_hidden = string_array_create(0);
 	}
 	if (s->layers == NULL) {
 		s->layers = string_array_create(0);
@@ -45,8 +49,8 @@ void tab_stages_init() {
 		return;
 	}
 	stage_t *s = tab_stages_create_stage("Stage 1");
-	s->envmap  = scene_world != NULL && scene_world->envmap != NULL && !ops_render_is_default_envmap(scene_world->envmap) ? string_copy(scene_world->envmap)
-	                                                                                                                      : NULL;
+	s->envmap =
+	    scene_world != NULL && scene_world->envmap != NULL && !ops_render_is_default_envmap(scene_world->envmap) ? string_copy(scene_world->envmap) : NULL;
 	s->envmap_angle    = g_context->envmap_angle;
 	s->envmap_strength = scene_world != NULL ? scene_world->strength : 1.0;
 	tab_stages_populate(s);
@@ -70,6 +74,23 @@ void tab_stages_set_hidden(stage_t *stage, char *name, bool hidden) {
 	}
 	else if (!hidden && idx >= 0) {
 		array_splice(stage->hidden, idx, 1);
+	}
+}
+
+bool tab_stages_is_render_hidden(stage_t *stage, char *name) {
+	return stage->render_hidden != NULL && string_array_index_of(stage->render_hidden, name) >= 0;
+}
+
+void tab_stages_set_render_hidden(stage_t *stage, char *name, bool hidden) {
+	if (stage->render_hidden == NULL) {
+		stage->render_hidden = string_array_create(0);
+	}
+	i32 idx = string_array_index_of(stage->render_hidden, name);
+	if (hidden && idx < 0) {
+		string_array_push(stage->render_hidden, name);
+	}
+	else if (!hidden && idx >= 0) {
+		array_splice(stage->render_hidden, idx, 1);
 	}
 }
 
@@ -147,20 +168,31 @@ static void tab_stages_apply_envmap(stage_t *stage) {
 	g_context->envmap_angle = stage->envmap_angle;
 }
 
-void tab_stages_apply(stage_t *stage) {
-	tab_timeline_set_stage(stage);
-	tab_stages_apply_envmap(stage);
+void tab_stages_apply_visibility(stage_t *stage, bool render) {
+#ifndef IS_EDITOR
+	render = false;
+#endif
 	mesh_object_t_array_t *visibles = any_array_create_from_raw((void *[]){}, 0);
 	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
 		mesh_object_t *p = g_project->_->paint_objects->buffer[i];
-		p->base->visible = string_array_index_of(stage->objects, p->base->name) >= 0 && !tab_stages_is_hidden(stage, p->base->name);
+		bool           h = render ? tab_stages_is_render_hidden(stage, p->base->name) : tab_stages_is_hidden(stage, p->base->name);
+		p->base->visible = string_array_index_of(stage->objects, p->base->name) >= 0 && !h;
 		if (p->base->visible) {
 			any_array_push(visibles, p);
 		}
 	}
 	ops_mesh_merge(visibles);
+	array_delete(visibles);
+	nodes_mesh_request_refresh();
+	render_path_raytrace_ready = false;
+	g_context->ddirty          = 2;
+}
+
+void tab_stages_apply(stage_t *stage) {
+	tab_timeline_set_stage(stage);
+	tab_stages_apply_envmap(stage);
+	tab_stages_apply_visibility(stage, tab_timeline_capturing);
 	ops_physics_apply_stage(stage);
-	g_context->ddirty = 2;
 }
 
 void tab_stages_apply_visible(mesh_object_t *o) {
@@ -198,12 +230,14 @@ void tab_stages_rename_object(char *old_name, char *new_name) {
 				s->objects->buffer[j] = string_copy(new_name);
 			}
 		}
-		if (s->hidden == NULL) {
-			continue;
-		}
-		for (i32 j = 0; j < s->hidden->length; ++j) {
+		for (i32 j = 0; s->hidden != NULL && j < s->hidden->length; ++j) {
 			if (string_equals(s->hidden->buffer[j], old_name)) {
 				s->hidden->buffer[j] = string_copy(new_name);
+			}
+		}
+		for (i32 j = 0; s->render_hidden != NULL && j < s->render_hidden->length; ++j) {
+			if (string_equals(s->render_hidden->buffer[j], old_name)) {
+				s->render_hidden->buffer[j] = string_copy(new_name);
 			}
 		}
 	}
@@ -243,6 +277,12 @@ void tab_stages_prune() {
 		for (i32 j = s->hidden != NULL ? s->hidden->length - 1 : -1; j >= 0; --j) {
 			if (string_array_index_of(s->objects, s->hidden->buffer[j]) < 0) {
 				array_splice(s->hidden, j, 1);
+			}
+		}
+
+		for (i32 j = s->render_hidden != NULL ? s->render_hidden->length - 1 : -1; j >= 0; --j) {
+			if (string_array_index_of(s->objects, s->render_hidden->buffer[j]) < 0) {
+				array_splice(s->render_hidden, j, 1);
 			}
 		}
 

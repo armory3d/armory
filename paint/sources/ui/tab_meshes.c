@@ -250,7 +250,39 @@ static void tab_meshes_set_children_visible(object_t *parent, bool visible, bool
 	}
 }
 
+static void tab_meshes_set_children_hidden(object_t *parent, bool hidden) {
+	stage_t *stage = tab_stages_get_stage();
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		mesh_object_t *c = g_project->_->paint_objects->buffer[i];
+		if (c->base->parent != parent) {
+			continue;
+		}
+		tab_stages_set_hidden(stage, c->base->name, hidden);
+		tab_meshes_set_children_hidden(c->base, hidden);
+	}
+}
+
+static void tab_meshes_set_children_render_hidden(object_t *parent, bool hidden) {
+	stage_t *stage = tab_stages_get_stage();
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		mesh_object_t *c = g_project->_->paint_objects->buffer[i];
+		if (c->base->parent != parent) {
+			continue;
+		}
+		tab_stages_set_render_hidden(stage, c->base->name, hidden);
+		tab_meshes_set_children_render_hidden(c->base, hidden);
+	}
+}
+
 void tab_meshes_toggle_visible(mesh_object_t *o) {
+	if (tab_timeline_capturing) {
+		stage_t *stage  = tab_stages_get_stage();
+		bool     hidden = !tab_stages_is_hidden(stage, o->base->name);
+		tab_meshes_set_children_hidden(o->base, hidden);
+		tab_stages_set_hidden(stage, o->base->name, hidden);
+		ui_dock_redraw(TAB_AREA_SIDEBAR0);
+		return;
+	}
 	bool visible = !o->base->visible;
 	bool merge   = false;
 	tab_meshes_set_children_visible(o->base, visible, &merge);
@@ -258,6 +290,17 @@ void tab_meshes_toggle_visible(mesh_object_t *o) {
 	tab_stages_apply_visible(o);
 	if (merge && tab_meshes_get_linked_override(o) >= 0) {
 		ops_mesh_visibility_changed();
+	}
+	ui_dock_redraw(TAB_AREA_SIDEBAR0);
+}
+
+void tab_meshes_toggle_render_visible(mesh_object_t *o) {
+	stage_t *stage  = tab_stages_get_stage();
+	bool     hidden = !tab_stages_is_render_hidden(stage, o->base->name);
+	tab_meshes_set_children_render_hidden(o->base, hidden);
+	tab_stages_set_render_hidden(stage, o->base->name, hidden);
+	if (tab_timeline_capturing) {
+		tab_stages_apply_visibility(stage, true);
 	}
 	ui_dock_redraw(TAB_AREA_SIDEBAR0);
 }
@@ -701,6 +744,7 @@ void tab_meshes_draw_context_menu_delete(mesh_object_t *o) {
 			array_splice(stage->objects, idx, 1);
 		}
 		tab_stages_set_hidden(stage, mesh_name, false);
+		tab_stages_set_render_hidden(stage, mesh_name, false);
 		o->base->visible = false;
 		tab_meshes_set_paint_object(tab_meshes_select_after_delete());
 		ops_mesh_visibility_changed();
@@ -1257,6 +1301,7 @@ void tab_meshes_draw_context_menu() {
 		bool dynamic = shape == PHYSICS_SHAPE_BOX || shape == PHYSICS_SHAPE_SPHERE || shape == PHYSICS_SHAPE_WIND || shape == PHYSICS_SHAPE_ATTRACTOR;
 		ops_physics_set(o->base, shape, shape < 0 ? 0.0 : (dynamic ? 1.0 : 0.0));
 		g_project->mesh_physics_shapes = i32_array_create(0);
+		ui_dock_redraw(TAB_AREA_SIDEBAR0);
 	}
 
 	if (shape >= 0 && shape != PHYSICS_SHAPE_DOMAIN) {
@@ -1576,11 +1621,17 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 		}
 	}
 
+#ifdef IS_EDITOR
+	f32 row_left = compact ? uix + 48 * UI_SCALE() : math_max(uix + uiw * 0.08, uix + 48 * UI_SCALE());
+#else
+	f32 row_left = compact ? uix + 26 * UI_SCALE() : uix + uiw * 0.08;
+#endif
+
 	// Highlight drag destination
 	if (base_is_dragging && base_drag_mesh != NULL && context_in_meshes() && mouse_x < g_ui->_window_x + uix + uiw) {
 		f32 absy   = g_ui->_window_y + g_ui->_y;
 		f32 half_h = (row_h / 2.0) * UI_SCALE();
-		f32 checkw = compact ? 26.0 : (uiw / 100.0 * 8) / (float)UI_SCALE();
+		f32 checkw = (row_left - uix) / (float)UI_SCALE();
 		f32 w      = (uiw / (float)UI_SCALE() - 2) - checkw;
 		if (mouse_y > absy + half_h && mouse_y < absy + half_h * 3) {
 			g_context->drag_dest = i + 1; // Insert after this slot
@@ -1592,24 +1643,54 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 		}
 	}
 
-	// Eye icon
-	gpu_texture_t *icons     = resource_get("icons.k");
-	rect_t        *r         = resource_tile18(icons, o->base->visible ? ICON18_EYE_ON : ICON18_EYE_OFF);
-	i32            eye_h     = 18 * UI_SCALE();
-	g_ui->_x                 = uix + 4 * UI_SCALE();
-	g_ui->_y                 = compact ? uiy + (UI_ELEMENT_H() - eye_h) / 2.0 : uiy + 3 + center;
-	g_ui->_w                 = eye_h;
-	g_ui->image_scroll_align = false;
-	i32 col                  = g_theme->HOVER_COL + 0x00282828;
+	// Eye icon (viewport visibility)
+	stage_t       *stage       = tab_stages_get_stage();
+	gpu_texture_t *icons       = resource_get("icons.k");
+	bool           eye_visible = tab_timeline_capturing ? !tab_stages_is_hidden(stage, o->base->name) : o->base->visible;
+	rect_t        *r           = resource_tile18(icons, eye_visible ? ICON18_EYE_ON : ICON18_EYE_OFF);
+	i32            eye_h       = 18 * UI_SCALE();
+	g_ui->_x                   = uix + 4 * UI_SCALE();
+	g_ui->_y                   = compact ? uiy + (UI_ELEMENT_H() - eye_h) / 2.0 : uiy + 3 + center;
+	g_ui->_w                   = eye_h;
+	g_ui->image_scroll_align   = false;
+	i32 col                    = g_theme->HOVER_COL + 0x00282828;
 	if (ui_sub_image(icons, col, eye_h, r->x, r->y, r->w, r->h) == UI_STATE_RELEASED) {
 		tab_meshes_toggle_visible(o);
 	}
+
+#ifdef IS_EDITOR
+	// Camera icon (render visibility)
+	bool render_vis = !tab_stages_is_render_hidden(stage, o->base->name);
+	f32  cam_x      = uix + 4 * UI_SCALE() + eye_h + 2 * UI_SCALE();
+	i32  cam_state;
+	if (render_vis) {
+		gpu_texture_t *icons05 = resource_get("icons05x.k");
+		i32            cam_h   = 20 * UI_SCALE();
+		rect_t        *rc      = resource_tile50(icons05, ICON_CAMERA);
+		g_ui->_x               = cam_x;
+		g_ui->_y               = compact ? uiy + (UI_ELEMENT_H() - cam_h) / 2.0 : uiy + 3 + center - 1 * UI_SCALE();
+		g_ui->_w               = cam_h;
+		cam_state              = ui_sub_image(icons05, col, cam_h, rc->x / 2.0, rc->y / 2.0, rc->w / 2.0, rc->h / 2.0);
+	}
+	else {
+		rect_t *rc = resource_tile18(icons, ICON18_EYE_OFF);
+		g_ui->_x   = cam_x + 1 * UI_SCALE();
+		g_ui->_y   = compact ? uiy + (UI_ELEMENT_H() - eye_h) / 2.0 : uiy + 3 + center;
+		g_ui->_w   = eye_h;
+		cam_state  = ui_sub_image(icons, col, eye_h, rc->x, rc->y, rc->w, rc->h);
+	}
+	if (cam_state == UI_STATE_RELEASED) {
+		tab_meshes_toggle_render_visible(o);
+	}
+	if (g_ui->is_hovered) {
+		ui_tooltip(tr("Render Visibility"));
+	}
+#endif
 	g_ui->image_scroll_align = true;
 
 	// Nested offset
-	i32 depth    = tab_meshes_depth(o);
-	f32 offx     = depth * 14 * UI_SCALE();
-	f32 row_left = compact ? uix + 26 * UI_SCALE() : uix + uiw * 0.08;
+	i32 depth = tab_meshes_depth(o);
+	f32 offx  = depth * 14 * UI_SCALE();
 
 	// Mesh icon
 	i32 icon_h = compact ? math_floor(UI_ELEMENT_H() - 4 * UI_SCALE()) : (UI_ELEMENT_H() - 3) * 2;
@@ -1650,13 +1731,29 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 		g_ui->_x               = right_edge - mat_h - 10 * UI_SCALE();
 		g_ui->_y               = compact ? uiy + (UI_ELEMENT_H() - mat_h) / 2.0 : uiy + 5;
 		g_ui->_w               = mat_h;
-		name_right -= mat_h + 8 * UI_SCALE();
-		gpu_texture_t *micon = slot->preview_ready ? slot->image_icon : NULL;
+		name_right             = g_ui->_x - 2 * UI_SCALE();
+		gpu_texture_t *micon   = slot->preview_ready ? slot->image_icon : NULL;
 		if (micon != NULL && ui_image(micon, 0xffffffff, mat_h) == UI_STATE_RELEASED) {
 			context_select_material(override_idx);
 		}
 		if (g_ui->is_hovered) {
 			ui_tooltip(slot->canvas->name);
+		}
+	}
+
+	// Physics indicator
+	if (ops_physics_get_shape(o->base) >= 0) {
+		f32 phys_w        = 16 * UI_SCALE();
+		g_ui->_x          = name_right - phys_w - (name_right == right_edge ? 10 : 2) * UI_SCALE();
+		g_ui->_y          = uiy + center;
+		g_ui->_w          = phys_w;
+		name_right        = g_ui->_x - 2 * UI_SCALE();
+		i32 text_col      = g_theme->TEXT_COL;
+		g_theme->TEXT_COL = g_theme->LABEL_COL;
+		ui_text("P", UI_ALIGN_CENTER, 0x00000000);
+		g_theme->TEXT_COL = text_col;
+		if (g_ui->is_hovered) {
+			ui_tooltip(tr("Physics"));
 		}
 	}
 
@@ -1688,7 +1785,9 @@ void tab_meshes_draw_mesh_slot(mesh_object_t *o, i32 i, bool compact) {
 		               g_ui->input_y > g_ui->_window_y + uiy && g_ui->input_y < g_ui->_window_y + uiy + row_h * UI_SCALE() &&
 		               g_ui->input_y > g_ui->_window_y + g_ui->window_header_h;
 		if (hovered) {
-			ui_tooltip(tab_meshes_mesh_info(o, i));
+			if (g_ui->tooltip_text[0] == '\0') {
+				ui_tooltip(tab_meshes_mesh_info(o, i));
+			}
 			if (g_ui->input_started || g_ui->input_released_r) {
 				context_deselected_uid = -1;
 			}
