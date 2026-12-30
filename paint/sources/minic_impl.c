@@ -2,7 +2,7 @@
 #include "global.h"
 
 static i32 script_stage_index(char *name) {
-	if (g_project->stages == NULL || name == NULL) {
+	if (name == NULL) {
 		return -1;
 	}
 	for (i32 i = 0; i < g_project->stages->length; ++i) {
@@ -24,9 +24,6 @@ void script_set_stage(char *name) {
 void script_stage_create(char *name) {
 	if (name == NULL || script_stage_index(name) >= 0) {
 		return;
-	}
-	if (g_project->stages == NULL) {
-		g_project->stages = any_array_create_from_raw((void *[]){}, 0);
 	}
 	stage_t *s = tab_stages_create_stage(string_copy(name));
 	for (i32 i = 0; i < g_project->_->layers->length; ++i) {
@@ -73,8 +70,11 @@ void script_show_envmap(bool b) {
 }
 
 char *script_get_stage() {
-	stage_t *s = tab_stages_get_stage();
-	return s != NULL ? s->name : NULL;
+	return tab_stages_get_stage()->name;
+}
+
+char *script_get_envmap() {
+	return tab_stages_get_stage()->envmap;
 }
 
 void script_set_tilesheet_anim(object_t *o, char *anim) {
@@ -2617,77 +2617,10 @@ void script_clip_play(object_t *o, i32 start, i32 end) {
 	}
 }
 
-// Frames in the skinned mesh clip, 0 without one
-i32 script_clip_frame_count(object_t *o) {
-	if (o == NULL || o->ext_type == NULL || !string_equals(o->ext_type, "mesh_object_t")) {
-		return 0;
-	}
-	mesh_object_t *mo = o->ext;
-	return ops_skin_frame_count(mo->data->_->skin_blob);
-}
-
 void script_clip_set_frame(object_t *o, i32 frame) {
 	if (o != NULL && o->ext_type != NULL && string_equals(o->ext_type, "mesh_object_t")) {
 		tab_timeline_clip_set_frame(o->ext, frame);
 	}
-}
-
-i32 script_clip_find_bone(object_t *o, char *name) {
-	if (o == NULL || o->ext_type == NULL || !string_equals(o->ext_type, "mesh_object_t")) {
-		return -1;
-	}
-	mesh_object_t *mo = o->ext;
-	return ops_skin_find_bone(mo->data->_->skin_blob, name);
-}
-
-void script_clip_rotate_bone(object_t *o, i32 bone, vec4_t axis, f32 angle) {
-	if (o == NULL || o->ext_type == NULL || !string_equals(o->ext_type, "mesh_object_t")) {
-		return;
-	}
-	mesh_object_t       *mo = o->ext;
-	mesh_data_runtime_t *rt = mo->data->_;
-	if (rt->skin_blob == NULL) {
-		return;
-	}
-	if (bone < 0) {
-		if (rt->skin_rot_count > 0) {
-			rt->skin_rot_count = 0;
-			rt->skin_dirty     = true;
-		}
-		return;
-	}
-	for (i32 i = 0; i < rt->skin_rot_count; ++i) {
-		if (rt->skin_rots[i].bone == bone) {
-			if (fabsf(rt->skin_rots[i].ax - axis.x) > 1e-6f || fabsf(rt->skin_rots[i].ay - axis.y) > 1e-6f || fabsf(rt->skin_rots[i].az - axis.z) > 1e-6f ||
-			    fabsf(rt->skin_rots[i].angle - angle) > 1e-6f) {
-				rt->skin_rots[i].ax    = axis.x;
-				rt->skin_rots[i].ay    = axis.y;
-				rt->skin_rots[i].az    = axis.z;
-				rt->skin_rots[i].angle = angle;
-				rt->skin_dirty         = true;
-			}
-			return;
-		}
-	}
-	if (rt->skin_rot_count < 8) {
-		skin_bone_rot_t *r = &rt->skin_rots[rt->skin_rot_count++];
-		r->bone            = bone;
-		r->ax              = axis.x;
-		r->ay              = axis.y;
-		r->az              = axis.z;
-		r->angle           = angle;
-		rt->skin_dirty     = true;
-	}
-}
-
-mat4_t script_clip_get_bone_mat(object_t *o, i32 bone) {
-	if (o == NULL || o->ext_type == NULL || !string_equals(o->ext_type, "mesh_object_t")) {
-		return mat4_identity();
-	}
-	mesh_object_t       *mo    = o->ext;
-	mesh_data_runtime_t *rt    = mo->data->_;
-	i32                  frame = rt->skin_frame >= 0 ? rt->skin_frame : 0;
-	return ops_skin_bone_mat(rt->skin_blob, frame, bone, rt->skin_rots, rt->skin_rot_count);
 }
 
 void script_timeline_add_keyframe(char *name, i32 frame) {

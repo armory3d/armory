@@ -16,7 +16,7 @@ static ops_physics_t *ops_physics_find(object_t *o) {
 }
 
 static bool ops_physics_in_stage_of(stage_t *stage, object_t *o) {
-	return stage == NULL || string_array_index_of(stage->objects, o->name) >= 0;
+	return string_array_index_of(stage->objects, o->name) >= 0;
 }
 
 static bool ops_physics_in_stage(object_t *o) {

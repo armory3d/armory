@@ -854,8 +854,7 @@ void tab_layers_draw_layer_context_menu(slot_layer_t *l, bool mini) {
 }
 
 static bool tab_layers_slot_hidden(slot_layer_t *l) {
-	stage_t *stage = tab_stages_get_stage();
-	if (stage != NULL && string_array_index_of(stage->layers, l->name) < 0) {
+	if (string_array_index_of(tab_stages_get_stage()->layers, l->name) < 0) {
 		return true;
 	}
 

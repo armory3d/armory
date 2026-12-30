@@ -118,9 +118,6 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 			any_array_push(project->packed_assets, pa);
 		}
 	}
-	project->envmap                 = string_copy(any_map_get(old, "envmap"));
-	project->envmap_strength        = armpack_map_get_f32(old, "envmap_strength");
-	project->envmap_angle           = armpack_map_get_f32(old, "envmap_angle");
 	project->envmap_blur            = armpack_map_get_i32(old, "envmap_blur");
 	project->pathtrace_mode         = armpack_map_get_i32(old, "pathtrace_mode");
 	project->fog_density            = armpack_map_get_f32(old, "fog_density");
@@ -265,7 +262,6 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 	project->script_datas        = any_map_get(old, "script_datas");
 	project->script_names        = any_map_get(old, "script_names");
 	project->timeline_frame_rate = armpack_map_get_i32(old, "timeline_frame_rate");
-	project->timeline_max_frames = armpack_map_get_i32(old, "timeline_max_frames");
 
 	any_array_t *tls = any_map_get(old, "timeline_layers");
 	if (tls != NULL) {
@@ -307,13 +303,18 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 	if (stages != NULL) {
 		project->stages = any_array_create_from_raw((void *[]){}, 0);
 		for (i32 i = 0; i < stages->length; ++i) {
-			any_map_t *old = stages->buffer[i];
-			stage_t   *d   = calloc(1, sizeof(stage_t));
-			d->name        = any_map_get(old, "name");
-			d->objects     = any_map_get(old, "objects");
-			d->layers      = any_map_get(old, "layers");
-			d->hidden      = any_map_get(old, "hidden");
-			d->nested_mesh = any_map_get(old, "nested_mesh");
+			any_map_t *old     = stages->buffer[i];
+			stage_t   *d       = calloc(1, sizeof(stage_t));
+			d->name            = any_map_get(old, "name");
+			d->objects         = any_map_get(old, "objects");
+			d->layers          = any_map_get(old, "layers");
+			d->hidden          = any_map_get(old, "hidden");
+			d->render_hidden   = any_map_get(old, "render_hidden");
+			d->nested_mesh     = any_map_get(old, "nested_mesh");
+			d->envmap          = any_map_get(old, "envmap");
+			d->frame_count     = armpack_map_get_i32(old, "frame_count");
+			d->envmap_angle    = armpack_map_get_f32(old, "envmap_angle");
+			d->envmap_strength = armpack_map_get_f32(old, "envmap_strength");
 			any_array_push(project->stages, d);
 		}
 	}
@@ -327,8 +328,40 @@ project_t *import_arm_from_map_to_arm(any_map_t *old) {
 	return project;
 }
 
-project_t *import_arm_from_version_25(any_map_t *old) {
+project_t *import_arm_from_version_27(any_map_t *old) {
 	return import_arm_from_map_to_arm(old);
+}
+
+project_t *import_arm_from_version_26(any_map_t *old) {
+	any_array_t *stages = any_map_get(old, "stages");
+	if (stages != NULL) {
+		for (i32 i = 0; i < stages->length; ++i) {
+			any_map_set(stages->buffer[i], "render_hidden", NULL);
+		}
+	}
+	return import_arm_from_version_27(old);
+}
+
+project_t *import_arm_from_version_25(any_map_t *old) {
+	i32          max_frames      = armpack_map_get_i32(old, "timeline_max_frames");
+	char        *envmap          = any_map_get(old, "envmap");
+	f32          envmap_angle    = armpack_map_get_f32(old, "envmap_angle");
+	f32          envmap_strength = armpack_map_get_f32(old, "envmap_strength");
+	any_array_t *stages          = any_map_get(old, "stages");
+	if (stages == NULL || stages->length == 0) {
+		stages       = any_array_create_from_raw((void *[]){}, 0);
+		any_map_t *s = any_map_create();
+		any_map_set(s, "name", "Stage 1");
+		any_array_push(stages, s);
+		any_map_set(old, "stages", stages);
+	}
+	for (i32 i = 0; i < stages->length; ++i) {
+		any_map_set(stages->buffer[i], "envmap", envmap != NULL ? string_copy(envmap) : NULL);
+		armpack_map_set_i32(stages->buffer[i], "frame_count", max_frames > 0 ? max_frames : 200);
+		armpack_map_set_f32(stages->buffer[i], "envmap_angle", envmap_angle);
+		armpack_map_set_f32(stages->buffer[i], "envmap_strength", envmap_strength);
+	}
+	return import_arm_from_version_26(old);
 }
 
 project_t *import_arm_from_version_24(any_map_t *old) {
@@ -560,7 +593,7 @@ project_t *import_arm_from_old(buffer_t *b) {
 	    import_arm_from_version_10, import_arm_from_version_11, import_arm_from_version_12, import_arm_from_version_13, import_arm_from_version_14,
 	    import_arm_from_version_15, import_arm_from_version_16, import_arm_from_version_17, import_arm_from_version_18, import_arm_from_version_19,
 	    import_arm_from_version_20, import_arm_from_version_21, import_arm_from_version_22, import_arm_from_version_23, import_arm_from_version_24,
-	    import_arm_from_version_25,
+	    import_arm_from_version_25, import_arm_from_version_26, import_arm_from_version_27,
 	};
 	for (i32 v = sizeof(fns) / sizeof(fns[0]) - 1; v >= 0; --v) {
 		if (import_arm_is_version(b, i32_to_string(v))) {

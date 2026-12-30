@@ -127,5 +127,7 @@ void mesh_fire_node_init() {
 	nodes_mesh_def_value(n, _tr("Intensity"), 1.0, 0.0, 10.0, 100);
 	nodes_mesh_def_value(n, _tr("Sparks"), 20, 0, 200, 1);
 	nodes_mesh_def_value(n, _tr("Spark Life"), 1.0, 0.1, 5.0, 100);
+	nodes_mesh_def_value(n, _tr("Start Frame"), 0, 0, 10000, 1);
+	nodes_mesh_def_value(n, _tr("Velocity"), 0, -50, 50, 100);
 	any_map_set(nodes_mesh_node_evals, "MESH_FIRE", mesh_fire_node_eval);
 }

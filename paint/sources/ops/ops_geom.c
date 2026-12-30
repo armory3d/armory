@@ -143,8 +143,6 @@ typedef struct geom {
 	i32  icount;
 	i32  icap;
 	f32 *uv;   // uv per index (face corner), NULL until unwrapped
-	f32 *wt;   // 4 bone weights per vertex, NULL until set by geom_weights
-	u16 *jt;   // 4 bone indices per vertex
 	u8  *part; // color atlas part per triangle, NULL = part 0
 } geom_t;
 
@@ -751,8 +749,6 @@ geom_t *geom_copy(geom_t *g) {
 	memcpy(c->pos, g->pos, sizeof(f32) * 3 * g->vcount);
 	memcpy(c->ind, g->ind, sizeof(u32) * g->icount);
 	c->uv   = NULL;
-	c->wt   = NULL;
-	c->jt   = NULL;
 	c->part = NULL;
 	return c;
 }
@@ -782,10 +778,6 @@ void geom_keep(geom_t *g, i32 axis, f32 lo, f32 hi) {
 		if (remap[v] == 0) {
 			remap[v] = vcount;
 			memmove(&g->pos[vcount * 3], &g->pos[v * 3], sizeof(f32) * 3);
-			if (g->wt != NULL) {
-				memmove(&g->wt[vcount * 4], &g->wt[v * 4], sizeof(f32) * 4);
-				memmove(&g->jt[vcount * 4], &g->jt[v * 4], sizeof(u16) * 4);
-			}
 			vcount++;
 		}
 	}
@@ -1143,41 +1135,6 @@ void geom_vertex_set(geom_t *g, i32 v, f32 x, f32 y, f32 z) {
 	g->pos[v * 3 + 2] = z;
 }
 
-void geom_weights(geom_t *g, i32 v, i32 b0, f32 w0, i32 b1, f32 w1, i32 b2, f32 w2) {
-	if (g->wt == NULL) {
-		g->wt = calloc(g->vcount * 4, sizeof(f32));
-		g->jt = calloc(g->vcount * 4, sizeof(u16));
-	}
-	i32 bones[3]   = {b0, b1, b2};
-	f32 weights[3] = {w0, w1, w2};
-	i32 from       = v < 0 ? 0 : v;
-	i32 to         = v < 0 ? g->vcount : v + 1;
-	for (i32 i = from; i < to; ++i) {
-		i32 n = 0;
-		memset(&g->wt[i * 4], 0, sizeof(f32) * 4);
-		memset(&g->jt[i * 4], 0, sizeof(u16) * 4);
-		for (i32 k = 0; k < 3; ++k) {
-			if (bones[k] >= 0 && weights[k] > 0.0001f) {
-				g->wt[i * 4 + n] = weights[k];
-				g->jt[i * 4 + n] = (u16)bones[k];
-				n++;
-			}
-		}
-	}
-}
-
-void geom_weights_blend(geom_t *g, i32 a, i32 b, f32 ax, f32 ay, f32 az, f32 bx, f32 by, f32 bz) {
-	f32 d[3] = {bx - ax, by - ay, bz - az};
-	f32 dd   = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-	for (i32 v = 0; v < g->vcount; ++v) {
-		f32 *p = &g->pos[v * 3];
-		f32  t = ((p[0] - ax) * d[0] + (p[1] - ay) * d[1] + (p[2] - az) * d[2]) / dd;
-		t      = fminf(fmaxf(t, 0.0f), 1.0f);
-		t      = t * t * (3 - 2 * t);
-		geom_weights(g, v, a, 1.0f - t, b, t, -1, 0.0f);
-	}
-}
-
 void geom_part(geom_t *g, i32 part) {
 	free(g->part);
 	g->part = malloc(g->icount / 3);
@@ -1190,22 +1147,6 @@ geom_t *geom_merge(geom_t *dst, geom_t *src) {
 	}
 	i32 v0 = dst->vcount;
 	i32 t0 = dst->icount / 3;
-	if (dst->wt != NULL || src->wt != NULL) {
-		f32 *wt = calloc((v0 + src->vcount) * 4, sizeof(f32));
-		u16 *jt = calloc((v0 + src->vcount) * 4, sizeof(u16));
-		if (dst->wt != NULL) {
-			memcpy(wt, dst->wt, sizeof(f32) * 4 * v0);
-			memcpy(jt, dst->jt, sizeof(u16) * 4 * v0);
-		}
-		if (src->wt != NULL) {
-			memcpy(&wt[v0 * 4], src->wt, sizeof(f32) * 4 * src->vcount);
-			memcpy(&jt[v0 * 4], src->jt, sizeof(u16) * 4 * src->vcount);
-		}
-		free(dst->wt);
-		free(dst->jt);
-		dst->wt = wt;
-		dst->jt = jt;
-	}
 	if (dst->part != NULL || src->part != NULL) {
 		u8 *part = calloc(t0 + src->icount / 3, 1);
 		if (dst->part != NULL) {
@@ -1228,8 +1169,6 @@ geom_t *geom_merge(geom_t *dst, geom_t *src) {
 	free(src->pos);
 	free(src->ind);
 	free(src->uv);
-	free(src->wt);
-	free(src->jt);
 	free(src->part);
 	free(src);
 	return dst;
@@ -1351,222 +1290,6 @@ void geom_atlas(geom_t *g, i32 size, i32 seed, char *path) {
 	free(out);
 	free(noise);
 	free(img);
-}
-
-// Skeleton
-
-#define SKEL_MAX_BONES 64
-
-typedef struct skel_bone {
-	i32 parent;
-	f32 rest[12];  // Bone to object space, 3 rows of 4: columns are the x, y (head to tail), z axes and the head
-	f32 world[12]; // Posed bone to object space
-	f32 tail[3];
-	f32 rot[3];
-	f32 loc[3];
-} skel_bone_t;
-
-static skel_bone_t skel_bones[SKEL_MAX_BONES];
-static i32         skel_bone_count  = 0;
-static f32        *skel_mats        = NULL;
-static i32         skel_frame_count = 0;
-static i32         skel_frame_cap   = 0;
-
-// out = a * b for 3x4 affine matrices
-static void skel_mul(f32 *a, f32 *b, f32 *out) {
-	f32 m[12];
-	for (i32 r = 0; r < 3; ++r) {
-		for (i32 c = 0; c < 4; ++c) {
-			m[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + (c == 3 ? a[r * 4 + 3] : 0.0f);
-		}
-	}
-	memcpy(out, m, sizeof(m));
-}
-
-static void skel_inverse(f32 *a, f32 *out) {
-	f32 m[12];
-	for (i32 r = 0; r < 3; ++r) {
-		for (i32 c = 0; c < 3; ++c) {
-			m[r * 4 + c] = a[c * 4 + r];
-		}
-		m[r * 4 + 3] = -(a[3] * a[r] + a[7] * a[4 + r] + a[11] * a[8 + r]);
-	}
-	memcpy(out, m, sizeof(m));
-}
-
-void skel_begin() {
-	skel_bone_count  = 0;
-	skel_frame_count = 0;
-}
-
-// Adds a bone from head to tail
-i32 skel_bone(i32 parent, f32 hx, f32 hy, f32 hz, f32 tx, f32 ty, f32 tz, f32 zx, f32 zy, f32 zz) {
-	if (skel_bone_count == SKEL_MAX_BONES) {
-		return -1;
-	}
-	skel_bone_t *b = &skel_bones[skel_bone_count];
-	memset(b, 0, sizeof(skel_bone_t));
-	b->parent = parent;
-	f32 y[3]  = {tx - hx, ty - hy, tz - hz};
-	geom_normalize(y);
-	f32 d    = zx * y[0] + zy * y[1] + zz * y[2];
-	f32 z[3] = {zx - y[0] * d, zy - y[1] * d, zz - y[2] * d};
-	geom_normalize(z);
-	f32 x[3];
-	geom_cross(y, z, x);
-	f32 h[3]   = {hx, hy, hz};
-	b->tail[0] = tx;
-	b->tail[1] = ty;
-	b->tail[2] = tz;
-	for (i32 r = 0; r < 3; ++r) {
-		b->rest[r * 4]     = x[r];
-		b->rest[r * 4 + 1] = y[r];
-		b->rest[r * 4 + 2] = z[r];
-		b->rest[r * 4 + 3] = h[r];
-	}
-	return skel_bone_count++;
-}
-
-void skel_clip_begin() {
-	skel_frame_count = 0;
-}
-
-void skel_pose(i32 bone, f32 rx, f32 ry, f32 rz, f32 lx, f32 ly, f32 lz) {
-	if (bone < 0 || bone >= skel_bone_count) {
-		return;
-	}
-	skel_bone_t *b = &skel_bones[bone];
-	b->rot[0]      = rx;
-	b->rot[1]      = ry;
-	b->rot[2]      = rz;
-	b->loc[0]      = lx;
-	b->loc[1]      = ly;
-	b->loc[2]      = lz;
-}
-
-void skel_frame() {
-	if (skel_frame_count == skel_frame_cap) {
-		skel_frame_cap = skel_frame_cap == 0 ? 64 : skel_frame_cap * 2;
-		skel_mats      = realloc(skel_mats, sizeof(f32) * 12 * SKEL_MAX_BONES * skel_frame_cap);
-	}
-	f32 *out = &skel_mats[skel_frame_count * skel_bone_count * 12];
-	for (i32 i = 0; i < skel_bone_count; ++i) {
-		skel_bone_t *b = &skel_bones[i];
-		// Basis = translation * Rz * Ry * Rx
-		f32 rx[9], ry[9], rz[9], m[9], r[9];
-		geom_rotation(0, b->rot[0], rx);
-		geom_rotation(1, b->rot[1], ry);
-		geom_rotation(2, b->rot[2], rz);
-		for (i32 k = 0; k < 9; ++k) {
-			m[k] = rz[(k / 3) * 3] * ry[k % 3] + rz[(k / 3) * 3 + 1] * ry[3 + k % 3] + rz[(k / 3) * 3 + 2] * ry[6 + k % 3];
-		}
-		for (i32 k = 0; k < 9; ++k) {
-			r[k] = m[(k / 3) * 3] * rx[k % 3] + m[(k / 3) * 3 + 1] * rx[3 + k % 3] + m[(k / 3) * 3 + 2] * rx[6 + k % 3];
-		}
-		f32 basis[12];
-		for (i32 row = 0; row < 3; ++row) {
-			basis[row * 4]     = r[row * 3];
-			basis[row * 4 + 1] = r[row * 3 + 1];
-			basis[row * 4 + 2] = r[row * 3 + 2];
-			basis[row * 4 + 3] = b->loc[row];
-		}
-		// World = parent world * (parent rest^-1 * rest) * basis
-		if (b->parent >= 0) {
-			skel_bone_t *p = &skel_bones[b->parent];
-			f32          local[12];
-			skel_inverse(p->rest, local);
-			skel_mul(local, b->rest, local);
-			skel_mul(p->world, local, b->world);
-		}
-		else {
-			memcpy(b->world, b->rest, sizeof(b->rest));
-		}
-		skel_mul(b->world, basis, b->world);
-		// Skinning matrix = world * rest^-1
-		f32 inv[12];
-		skel_inverse(b->rest, inv);
-		skel_mul(b->world, inv, &out[i * 12]);
-	}
-	for (i32 i = 0; i < skel_bone_count; ++i) {
-		memset(skel_bones[i].rot, 0, sizeof(f32) * 3);
-		memset(skel_bones[i].loc, 0, sizeof(f32) * 3);
-	}
-	skel_frame_count++;
-}
-
-// Writes the unwrapped, weighted mesh with the frames of the current clip as a skin file
-bool skel_write(geom_t *g, char *name, char *path) {
-	if (g->uv == NULL || g->wt == NULL || skel_frame_count == 0) {
-		return false;
-	}
-	i32 *head = malloc(sizeof(i32) * g->vcount);
-	i32 *next = malloc(sizeof(i32) * g->icount);
-	i32 *src  = malloc(sizeof(i32) * g->icount); // Source vertex of each output vertex
-	i32 *corn = malloc(sizeof(i32) * g->icount); // First corner of each output vertex
-	u32 *ind  = malloc(sizeof(u32) * g->icount);
-	i32  vc   = 0;
-	for (i32 v = 0; v < g->vcount; ++v) {
-		head[v] = -1;
-	}
-	for (i32 i = 0; i < g->icount; ++i) {
-		i32 v = g->ind[i];
-		i32 o = head[v];
-		while (o >= 0 && (g->uv[corn[o] * 2] != g->uv[i * 2] || g->uv[corn[o] * 2 + 1] != g->uv[i * 2 + 1])) {
-			o = next[o];
-		}
-		if (o < 0) {
-			o       = vc++;
-			src[o]  = v;
-			corn[o] = i;
-			next[o] = head[v];
-			head[v] = o;
-		}
-		ind[i] = o;
-	}
-	f32 *n       = geom_normals(g);
-	f32 *pos     = malloc(sizeof(f32) * 3 * vc);
-	f32 *nor     = malloc(sizeof(f32) * 3 * vc);
-	f32 *tex     = malloc(sizeof(f32) * 2 * vc);
-	u16 *joints  = malloc(sizeof(u16) * 4 * vc);
-	f32 *weights = malloc(sizeof(f32) * 4 * vc);
-	for (i32 o = 0; o < vc; ++o) {
-		i32 v = src[o];
-		memcpy(&pos[o * 3], &g->pos[v * 3], sizeof(f32) * 3);
-		memcpy(&nor[o * 3], &n[v * 3], sizeof(f32) * 3);
-		geom_tex(g, corn[o], &tex[o * 2], &tex[o * 2 + 1]);
-		memcpy(&joints[o * 4], &g->jt[v * 4], sizeof(u16) * 4);
-		f32 sum = g->wt[v * 4] + g->wt[v * 4 + 1] + g->wt[v * 4 + 2] + g->wt[v * 4 + 3];
-		for (i32 k = 0; k < 4; ++k) {
-			weights[o * 4 + k] = sum > 0 ? g->wt[v * 4 + k] / sum : 0;
-		}
-	}
-	i32 parents[SKEL_MAX_BONES];
-	f32 heads[SKEL_MAX_BONES * 3];
-	f32 tails[SKEL_MAX_BONES * 3];
-	for (i32 i = 0; i < skel_bone_count; ++i) {
-		parents[i] = skel_bones[i].parent;
-		for (i32 r = 0; r < 3; ++r) {
-			heads[i * 3 + r] = skel_bones[i].rest[r * 4 + 3];
-			tails[i * 3 + r] = skel_bones[i].tail[r];
-		}
-	}
-	buffer_t *blob =
-	    ops_skin_blob_create(name, vc, pos, nor, tex, g->icount, ind, joints, weights, skel_bone_count, skel_frame_count, skel_mats, parents, heads, tails);
-	iron_file_save_bytes(path, blob, blob->length);
-	free(blob->buffer);
-	free(blob);
-	free(n);
-	free(pos);
-	free(nor);
-	free(tex);
-	free(joints);
-	free(weights);
-	free(head);
-	free(next);
-	free(src);
-	free(corn);
-	free(ind);
-	return true;
 }
 
 // OBJ export

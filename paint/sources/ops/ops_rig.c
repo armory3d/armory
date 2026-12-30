@@ -6,7 +6,7 @@
 #define RIG_MAGIC     0x32474952 // "RIG2", blob section
 #define RIGS_MAGIC    0x4f474952 // "RIGO", project data
 #define RIG_OBJ_LEN   64
-#define RIG_MAX_BONES 64
+#define RIG_MAX_BONES 128
 #define RIG_NAME_LEN  32
 
 typedef struct rig_bone {
@@ -252,19 +252,38 @@ static bool rig_blob_view(buffer_t *blob, rig_blob_view_t *v) {
 	v->weights           = s.weights;
 	v->mats              = s.mats;
 	u32 off              = v->size + 4 + h->joint_count * 7 * 4;
-	v->rig               = (blob->length >= off + 8 && *(u32 *)(blob->buffer + off) == RIG_MAGIC) ? (u32 *)(blob->buffer + off) : NULL;
+	if (s.bone_names != NULL) {
+		off += 8 + s.bone_names_len;
+	}
+	v->rig = (blob->length >= off + 8 && *(u32 *)(blob->buffer + off) == RIG_MAGIC) ? (u32 *)(blob->buffer + off) : NULL;
 	return v->rig != NULL;
 }
 
+static mesh_data_t *rig_mesh_data(mesh_object_t *o) {
+	if (o == NULL) {
+		return NULL;
+	}
+	if (o->data->_->skin_blob != NULL) {
+		return o->data;
+	}
+	mesh_nodes_t *slot = nodes_mesh_get(o, false);
+	if (slot != NULL && slot->input != NULL && slot->input->_->skin_blob != NULL) {
+		return slot->input;
+	}
+	return o->data;
+}
+
 static bool rig_is_bound(mesh_object_t *o) {
+	mesh_data_t    *md = rig_mesh_data(o);
 	rig_blob_view_t v;
-	return o->data->_->skin_blob != NULL && rig_blob_view(o->data->_->skin_blob, &v);
+	return md != NULL && md->_->skin_blob != NULL && rig_blob_view(md->_->skin_blob, &v);
 }
 
 // The rig a mesh is bound to, NULL when unbound
 static rig_t *rig_of(mesh_object_t *o) {
+	mesh_data_t    *md = rig_mesh_data(o);
 	rig_blob_view_t v;
-	return o->data->_->skin_blob != NULL && rig_blob_view(o->data->_->skin_blob, &v) ? rig_by_id(v.rig[1]) : NULL;
+	return md != NULL && md->_->skin_blob != NULL && rig_blob_view(md->_->skin_blob, &v) ? rig_by_id(v.rig[1]) : NULL;
 }
 
 bool rig_mesh_bound(mesh_object_t *o) {
@@ -274,8 +293,8 @@ bool rig_mesh_bound(mesh_object_t *o) {
 static void rig_blob_replace(mesh_data_t *md, buffer_t *blob) {
 	buffer_t *old = md->_->skin_blob;
 	for (i32 i = 0; old != NULL && i < g_project->_->paint_objects->length; ++i) {
-		mesh_data_t *other = g_project->_->paint_objects->buffer[i]->data;
-		if (other != md && other->_->skin_blob == old) {
+		mesh_data_t *other = rig_mesh_data(g_project->_->paint_objects->buffer[i]);
+		if (other != md && other != NULL && other->_->skin_blob == old) {
 			old = NULL; // Shared by a duplicate
 		}
 	}
@@ -287,8 +306,8 @@ static void rig_blob_replace(mesh_data_t *md, buffer_t *blob) {
 			break;
 		}
 	}
-	md->_->skin_blob  = blob;
-	md->_->skin_frame = -1;
+	md->_->skin_blob    = blob;
+	md->_->skin_pending = false;
 	if (blob != NULL && rig_nowned < 256) {
 		rig_owned[rig_nowned++] = blob;
 	}
@@ -306,15 +325,32 @@ static buffer_t *rig_blob_create(rig_t *r, mesh_object_t *o, i32 vc, f32 *pos, f
 	rig_inverse(w, winv);
 	rig_space(r, rs);
 	rig_mul(winv, rs, winv); // Rig space to mesh space
+	u32 names_len = 0;
 	for (i32 j = 0; j < jc; ++j) {
 		rig_identity(&mats[j * 12]);
 		parents[j] = j < r->nbones ? r->bones[j].parent : -1;
 		if (j < r->nbones) {
 			rig_xform(winv, r->bones[j].head, &heads[j * 3]);
 			rig_xform(winv, r->bones[j].tail, &tails[j * 3]);
+			names_len += (u32)strlen(r->bones[j].name) + 1;
+		}
+		else {
+			names_len += 1;
 		}
 	}
-	buffer_t *skin = ops_skin_blob_create(o->base->name, vc, pos, nor, tex, ic, ind, joints, weights, jc, 1, mats, parents, heads, tails);
+	char *names = calloc(names_len > 0 ? names_len : 1, 1);
+	u32   noff  = 0;
+	for (i32 j = 0; j < jc; ++j) {
+		if (j < r->nbones) {
+			u32 l = (u32)strlen(r->bones[j].name);
+			memcpy(names + noff, r->bones[j].name, l);
+			noff += l + 1;
+		}
+		else {
+			noff += 1;
+		}
+	}
+	buffer_t *skin = ops_skin_blob_create(o->base->name, vc, pos, nor, tex, ic, ind, joints, weights, jc, 1, mats, parents, heads, tails, names, names_len);
 	buffer_t *blob = buffer_create(skin->length + 8);
 	memcpy(blob->buffer, skin->buffer, skin->length);
 	u32 *s = (u32 *)(blob->buffer + skin->length);
@@ -322,6 +358,7 @@ static buffer_t *rig_blob_create(rig_t *r, mesh_object_t *o, i32 vc, f32 *pos, f
 	s[1]   = r->id;
 	free(skin->buffer);
 	free(skin);
+	free(names);
 	free(mats);
 	free(parents);
 	free(heads);
@@ -331,8 +368,9 @@ static buffer_t *rig_blob_create(rig_t *r, mesh_object_t *o, i32 vc, f32 *pos, f
 
 // Rewrites a bound blob for the current bones and keys, the weights of a removed bone go to bone "to"
 static void rig_blob_rebuild(rig_t *r, mesh_object_t *o, i32 removed, i32 to) {
+	mesh_data_t    *md = rig_mesh_data(o);
 	rig_blob_view_t v;
-	if (!rig_blob_view(o->data->_->skin_blob, &v)) {
+	if (md == NULL || !rig_blob_view(md->_->skin_blob, &v)) {
 		return;
 	}
 	i32 vc = v.h->vertex_count;
@@ -349,7 +387,7 @@ static void rig_blob_rebuild(rig_t *r, mesh_object_t *o, i32 removed, i32 to) {
 		}
 	}
 	buffer_t *blob = rig_blob_create(r, o, vc, v.pos, v.nor, v.tex, v.h->index_count, v.ind, v.joints, v.weights);
-	rig_blob_replace(o->data, blob);
+	rig_blob_replace(md, blob);
 }
 
 static void rig_rebuild_all(rig_t *r, i32 removed, i32 to) {
@@ -358,6 +396,22 @@ static void rig_rebuild_all(rig_t *r, i32 removed, i32 to) {
 		if (rig_of(o) == r) {
 			rig_blob_rebuild(r, o, removed, to);
 		}
+	}
+}
+
+static void rig_write_mats(rig_t *r, mesh_object_t *o, f32 *out_mats) {
+	// Mesh space to rig space and back
+	f32 w[12], winv[12], rs[12], rsinv[12];
+	rig_object_matrix(o, w);
+	rig_space(r, rs);
+	rig_inverse(rs, rsinv);
+	rig_mul(rsinv, w, w);
+	rig_inverse(w, winv);
+	for (i32 j = 0; j < r->nbones; ++j) {
+		f32 m[12];
+		rig_skin_matrix(r, j, m);
+		rig_mul(winv, m, m);
+		rig_mul(m, w, &out_mats[j * 12]);
 	}
 }
 
@@ -373,11 +427,12 @@ static bool rig_apply_rig(rig_t *r) {
 		if (rig_of(o) != r) {
 			continue;
 		}
+		mesh_data_t *md = rig_mesh_data(o);
 		// Skip earlier objects sharing the same mesh_data on this rig, as a later visible one overwrites it
 		bool overwritten = false;
 		for (i32 k = i + 1; k < g_project->_->paint_objects->length; ++k) {
 			mesh_object_t *later = g_project->_->paint_objects->buffer[k];
-			if (later->data == o->data && later->base->visible &&
+			if (rig_mesh_data(later) == md && later->base->visible &&
 			    (!scene_camera->data->frustum_culling || !later->culled || g_context->viewport_mode == VIEWPORT_MODE_PATH_TRACE || base_is_split()) &&
 			    rig_of(later) == r) {
 				overwritten = true;
@@ -388,36 +443,37 @@ static bool rig_apply_rig(rig_t *r) {
 			continue;
 		}
 		rig_blob_view_t v;
-		rig_blob_view(o->data->_->skin_blob, &v);
+		rig_blob_view(md->_->skin_blob, &v);
 		if ((i32)v.h->joint_count != (r->nbones > 0 ? r->nbones : 1)) {
 			rig_blob_rebuild(r, o, -1, 0);
-			rig_blob_view(o->data->_->skin_blob, &v);
+			rig_blob_view(md->_->skin_blob, &v);
 		}
-		// Mesh space to rig space and back
-		f32 w[12], winv[12], rs[12], rsinv[12];
-		rig_object_matrix(o, w);
-		rig_space(r, rs);
-		rig_inverse(rs, rsinv);
-		rig_mul(rsinv, w, w);
-		rig_inverse(w, winv);
-		for (i32 j = 0; j < r->nbones; ++j) {
-			f32 m[12];
-			rig_skin_matrix(r, j, m);
-			rig_mul(winv, m, m);
-			rig_mul(m, w, &v.mats[j * 12]);
-		}
-		f32 scale_before       = o->data->scale_pos;
-		o->data->_->skin_frame = -1;
-		if (project_reskin_object(o, 0)) {
-			any = true;
-			if (o->data->scale_pos != scale_before) {
-				for (i32 k = 0; k < i; ++k) {
-					mesh_object_t *prev = g_project->_->paint_objects->buffer[k];
-					if (prev->data == o->data) {
-						prev->base->transform->scale_world = o->data->scale_pos;
-						transform_build_matrix(prev->base->transform);
+		rig_write_mats(r, o, v.mats);
+		if (md == o->data) {
+			f32 scale_before = o->data->scale_pos;
+			if (project_reskin_object(o)) {
+				any = true;
+				if (o->data->scale_pos != scale_before) {
+					for (i32 k = 0; k < i; ++k) {
+						mesh_object_t *prev = g_project->_->paint_objects->buffer[k];
+						if (prev->data == o->data) {
+							prev->base->transform->scale_world = o->data->scale_pos;
+							transform_build_matrix(prev->base->transform);
+						}
 					}
 				}
+			}
+		}
+		else {
+			vertex_array_t *pos = mesh_data_get_vertex_array(md, "pos");
+			vertex_array_t *nor = mesh_data_get_vertex_array(md, "nor");
+			if (pos != NULL && nor != NULL && ops_skin_apply(md->_->skin_blob, pos->values, nor->values, &md->scale_pos)) {
+				mesh_nodes_t *slot = nodes_mesh_get(o, false);
+				if (slot != NULL) {
+					slot->dirty = true;
+					nodes_mesh_request_refresh();
+				}
+				any = true;
 			}
 		}
 	}
@@ -435,33 +491,43 @@ void rig_apply() {
 	rig_apply_one(rig_cur());
 }
 
-// Keys
+// Keys (sorted by bone, then frame)
 
-static i32 rig_key_index(rig_t *r, i32 bone, i32 frame) {
-	for (i32 i = 0; r != NULL && i < r->nkeys; ++i) {
-		if (r->keys[i].bone == bone && r->keys[i].frame == frame) {
-			return i;
+static i32 rig_key_lower_bound(rig_t *r, i32 bone, i32 frame) {
+	i32 lo = 0;
+	i32 hi = r->nkeys;
+	while (lo < hi) {
+		i32 mid = (lo + hi) >> 1;
+		if (r->keys[mid].bone < bone || (r->keys[mid].bone == bone && r->keys[mid].frame < frame)) {
+			lo = mid + 1;
+		}
+		else {
+			hi = mid;
 		}
 	}
-	return -1;
+	return lo;
+}
+
+static i32 rig_key_index(rig_t *r, i32 bone, i32 frame) {
+	if (r == NULL || r->nkeys == 0) {
+		return -1;
+	}
+	i32 i = rig_key_lower_bound(r, bone, frame);
+	return (i < r->nkeys && r->keys[i].bone == bone && r->keys[i].frame == frame) ? i : -1;
 }
 
 static void rig_key_set_in(rig_t *r, i32 bone, i32 frame, f32 *pose) {
 	if (r == NULL || bone < 0 || bone >= r->nbones || frame < 0) {
 		return;
 	}
-	i32 i = rig_key_index(r, bone, frame);
-	if (i >= 0) {
+	i32 i = rig_key_lower_bound(r, bone, frame);
+	if (i < r->nkeys && r->keys[i].bone == bone && r->keys[i].frame == frame) {
 		memcpy(r->keys[i].pose, pose, sizeof(f32) * 6);
 		return;
 	}
 	if (r->nkeys == r->keys_cap) {
 		r->keys_cap = r->keys_cap == 0 ? 64 : r->keys_cap * 2;
 		r->keys     = realloc(r->keys, sizeof(rig_key_t) * r->keys_cap);
-	}
-	i = 0;
-	while (i < r->nkeys && (r->keys[i].bone < bone || (r->keys[i].bone == bone && r->keys[i].frame < frame))) {
-		i++;
 	}
 	memmove(&r->keys[i + 1], &r->keys[i], sizeof(rig_key_t) * (r->nkeys - i));
 	r->keys[i].bone  = bone;
@@ -536,7 +602,9 @@ static f32 rig_catmull(f32 p0, f32 p1, f32 p2, f32 p3, f32 t) {
 }
 
 // Poses the keyed bones of a rig at a frame, smoothly through the keys; bones without keys keep their pose
-static void rig_evaluate_rig(rig_t *r, f32 frame) {
+// Returns whether any bone pose changed (or this is the first evaluation)
+static bool rig_evaluate_rig(rig_t *r, f32 frame) {
+	bool changed  = r->frame_last < 0.0f;
 	r->frame_last = frame;
 	i32 i         = 0;
 	while (i < r->nkeys) {
@@ -551,26 +619,43 @@ static void rig_evaluate_rig(rig_t *r, f32 frame) {
 		}
 		rig_key_t *k = &r->keys[i];
 		f32       *p = r->bones[bone].pose;
+		f32        np[6];
 		if (frame <= k[0].frame) {
-			memcpy(p, k[0].pose, sizeof(f32) * 6);
+			memcpy(np, k[0].pose, sizeof(f32) * 6);
 		}
 		else if (frame >= k[n - 1].frame) {
-			memcpy(p, k[n - 1].pose, sizeof(f32) * 6);
+			memcpy(np, k[n - 1].pose, sizeof(f32) * 6);
 		}
 		else {
-			i32 s = 0;
-			while (k[s + 1].frame <= frame) {
-				s++;
+			i32 lo = 0;
+			i32 hi = n - 2;
+			while (lo < hi) {
+				i32 mid = (lo + hi + 1) >> 1;
+				if (k[mid].frame <= frame) {
+					lo = mid;
+				}
+				else {
+					hi = mid - 1;
+				}
 			}
+			i32        s  = lo;
 			f32        t  = (frame - k[s].frame) / (f32)(k[s + 1].frame - k[s].frame);
 			rig_key_t *k0 = &k[s > 0 ? s - 1 : s];
 			rig_key_t *k3 = &k[s + 2 < n ? s + 2 : s + 1];
 			for (i32 c = 0; c < 6; ++c) {
-				p[c] = rig_catmull(k0->pose[c], k[s].pose[c], k[s + 1].pose[c], k3->pose[c], t);
+				np[c] = rig_catmull(k0->pose[c], k[s].pose[c], k[s + 1].pose[c], k3->pose[c], t);
 			}
 		}
+		for (i32 c = 0; c < 6; ++c) {
+			if (fabsf(p[c] - np[c]) > 1e-6f) {
+				changed = true;
+				break;
+			}
+		}
+		memcpy(p, np, sizeof(f32) * 6);
 		i += n;
 	}
+	return changed;
 }
 
 // Poses all rigs at a frame now
@@ -585,13 +670,12 @@ void rig_evaluate(f32 frame) {
 	}
 }
 
-// Called by the timeline, poses only when the frame changes so that unkeyed edits stay until then
+// Called by the timeline, poses only when the frame changes and at least one bone pose actually changed
 void rig_set_frame(f32 frame) {
 	bool any = false;
 	for (i32 i = 0; i < rig_nrigs; ++i) {
 		rig_t *r = rig_list[i];
-		if (r->nbones > 0 && frame != r->frame_last) {
-			rig_evaluate_rig(r, frame);
+		if (r->nbones > 0 && frame != r->frame_last && rig_evaluate_rig(r, frame)) {
 			any = rig_apply_rig(r) || any;
 		}
 	}
@@ -671,6 +755,24 @@ bool rig_at_key_exists(i32 rig, i32 bone, i32 frame) {
 		}
 	}
 	return false;
+}
+
+// Marks which frames in [frame_start, frame_start + count) have at least one keyed bone in this rig
+void rig_at_header_keys(i32 rig, i32 frame_start, i32 count, bool *out) {
+	if (count <= 0 || out == NULL) {
+		return;
+	}
+	memset(out, 0, sizeof(bool) * (size_t)count);
+	if (rig < 0 || rig >= rig_nrigs) {
+		return;
+	}
+	rig_t *r = rig_list[rig];
+	for (i32 i = 0; i < r->nkeys; ++i) {
+		i32 f = r->keys[i].frame - frame_start;
+		if (f >= 0 && f < count) {
+			out[f] = true;
+		}
+	}
 }
 
 // Keys every bone of the active rig at a frame
@@ -1037,14 +1139,19 @@ static bool rig_unbind_mesh(mesh_object_t *mo) {
 		return false;
 	}
 	// Back to the rest pose, then drop the skin
+	mesh_data_t    *md = rig_mesh_data(mo);
 	rig_blob_view_t v;
-	rig_blob_view(mo->data->_->skin_blob, &v);
+	rig_blob_view(md->_->skin_blob, &v);
 	for (u32 j = 0; j < v.h->joint_count; ++j) {
 		rig_identity(&v.mats[j * 12]);
 	}
-	mo->data->_->skin_frame = -1;
-	bool posed              = project_reskin_object(mo, 0);
-	rig_blob_replace(mo->data, NULL);
+	bool posed = md == mo->data ? project_reskin_object(mo) : false;
+	if (md != mo->data) {
+		vertex_array_t *pos = mesh_data_get_vertex_array(md, "pos");
+		vertex_array_t *nor = mesh_data_get_vertex_array(md, "nor");
+		posed               = pos != NULL && nor != NULL && ops_skin_apply(md->_->skin_blob, pos->values, nor->values, &md->scale_pos);
+	}
+	rig_blob_replace(md, NULL);
 	return posed;
 }
 
@@ -1126,13 +1233,14 @@ i32 rig_duplicate(i32 rig) {
 			continue;
 		}
 		// Own copy of the skin, bound to the new rig
-		buffer_t *old  = d->data->_->skin_blob;
-		buffer_t *blob = buffer_create(old->length);
+		mesh_data_t *dmd  = rig_mesh_data(d);
+		buffer_t    *old  = dmd->_->skin_blob;
+		buffer_t    *blob = buffer_create(old->length);
 		memcpy(blob->buffer, old->buffer, old->length);
 		rig_blob_view_t v;
 		rig_blob_view(blob, &v);
 		v.rig[1] = r->id;
-		rig_blob_replace(d->data, blob);
+		rig_blob_replace(dmd, blob);
 		rig_reparent_keep_world(d->base, r->obj->base);
 	}
 	array_free(bound);
@@ -1390,4 +1498,325 @@ f32 *rig_bones_draw(i32 *count) {
 	}
 	*count = n;
 	return out;
+}
+
+// Poses a specific mesh_data_t (such as mesh nodes input) bound to a rig at a frame, used by simulation
+bool rig_pose_mesh_data(mesh_object_t *o, mesh_data_t *md, f32 frame) {
+	if (o == NULL || md == NULL || md->_->skin_blob == NULL) {
+		return false;
+	}
+	rig_blob_view_t v;
+	if (!rig_blob_view(md->_->skin_blob, &v)) {
+		return false;
+	}
+	rig_t *r = rig_by_id(v.rig[1]);
+	if (r == NULL || r->nbones == 0) {
+		return false;
+	}
+	rig_evaluate_rig(r, frame);
+	rig_update_world(r);
+	if ((i32)v.h->joint_count != r->nbones) {
+		return false;
+	}
+	rig_write_mats(r, o, v.mats);
+	vertex_array_t *pa = mesh_data_get_vertex_array(md, "pos");
+	vertex_array_t *na = mesh_data_get_vertex_array(md, "nor");
+	return pa != NULL && na != NULL && ops_skin_apply(md->_->skin_blob, pa->values, na->values, &md->scale_pos);
+}
+
+static f32 rig_wrap_angle(f32 a, f32 ref) {
+	while (a - ref > 180.0f) {
+		a -= 360.0f;
+	}
+	while (a - ref < -180.0f) {
+		a += 360.0f;
+	}
+	return a;
+}
+
+// Decomposes a 3x4 basis matrix into rig_basis() pose: rx, ry, rz (degrees), lx, ly, lz
+static void rig_decompose_basis(const f32 *b, const f32 *prev_rot, f32 *pose) {
+	f32 c0[3] = {b[0], b[4], b[8]};
+	f32 c1[3] = {b[1], b[5], b[9]};
+	f32 l0    = sqrtf(c0[0] * c0[0] + c0[1] * c0[1] + c0[2] * c0[2]);
+	if (l0 > 1e-6f) {
+		c0[0] /= l0;
+		c0[1] /= l0;
+		c0[2] /= l0;
+	}
+	else {
+		c0[0] = 1.0f;
+		c0[1] = c0[2] = 0.0f;
+	}
+	f32 d01 = c0[0] * c1[0] + c0[1] * c1[1] + c0[2] * c1[2];
+	c1[0] -= d01 * c0[0];
+	c1[1] -= d01 * c0[1];
+	c1[2] -= d01 * c0[2];
+	f32 l1 = sqrtf(c1[0] * c1[0] + c1[1] * c1[1] + c1[2] * c1[2]);
+	if (l1 > 1e-6f) {
+		c1[0] /= l1;
+		c1[1] /= l1;
+		c1[2] /= l1;
+	}
+	else {
+		c1[0] = 0.0f;
+		c1[1] = 1.0f;
+		c1[2] = 0.0f;
+	}
+	f32 c2[3] = {c0[1] * c1[2] - c0[2] * c1[1], c0[2] * c1[0] - c0[0] * c1[2], c0[0] * c1[1] - c0[1] * c1[0]};
+
+	f32 deg = 180.0f / 3.14159265f;
+	f32 sy  = -c0[2];
+	if (sy > 1.0f) {
+		sy = 1.0f;
+	}
+	else if (sy < -1.0f) {
+		sy = -1.0f;
+	}
+	f32 ry  = asinf(sy);
+	f32 cy  = cosf(ry);
+	f32 ref[3];
+	ref[0] = prev_rot != NULL ? prev_rot[0] : 0.0f;
+	ref[1] = prev_rot != NULL ? prev_rot[1] : 0.0f;
+	ref[2] = prev_rot != NULL ? prev_rot[2] : 0.0f;
+
+	f32 cand[2][3];
+	i32 ncand = 1;
+	if (fabsf(cy) > 1e-5f) {
+		cand[0][0] = atan2f(c1[2], c2[2]) * deg;
+		cand[0][1] = ry * deg;
+		cand[0][2] = atan2f(c0[1], c0[0]) * deg;
+		cand[1][0] = cand[0][0] + 180.0f;
+		cand[1][1] = 180.0f - cand[0][1];
+		cand[1][2] = cand[0][2] + 180.0f;
+		ncand      = 2;
+	}
+	else {
+		f32 rz     = ref[2];
+		f32 rx     = sy > 0.0f ? rz + atan2f(c1[0], c1[1]) * deg : atan2f(-c1[0], c1[1]) * deg - rz;
+		cand[0][0] = rx;
+		cand[0][1] = ry * deg;
+		cand[0][2] = rz;
+	}
+
+	i32 best  = 0;
+	f32 bdist = 1e30f;
+	for (i32 k = 0; k < ncand; ++k) {
+		f32 d = 0.0f;
+		for (i32 a = 0; a < 3; ++a) {
+			cand[k][a] = rig_wrap_angle(cand[k][a], ref[a]);
+			f32 da     = cand[k][a] - ref[a];
+			d += da * da;
+		}
+		if (d < bdist) {
+			bdist = d;
+			best  = k;
+		}
+	}
+	pose[0] = cand[best][0];
+	pose[1] = cand[best][1];
+	pose[2] = cand[best][2];
+	pose[3] = b[3];
+	pose[4] = b[7];
+	pose[5] = b[11];
+}
+
+static bool rig_matches_imported(rig_t *r, mesh_object_t *o, i32 nb, const i32 *parents, const f32 *heads) {
+	if (r->nbones != nb || rig_obj(r) == NULL) {
+		return false;
+	}
+	f32 rw[12], ow[12];
+	rig_object_matrix(r->obj, rw);
+	rig_object_matrix(o, ow);
+	for (i32 k = 0; k < 12; ++k) {
+		if (fabsf(rw[k] - ow[k]) > 1e-4f) {
+			return false;
+		}
+	}
+	for (i32 j = 0; j < nb; ++j) {
+		if (r->bones[j].parent != parents[j]) {
+			return false;
+		}
+		for (i32 k = 0; k < 3; ++k) {
+			if (fabsf(r->bones[j].head[k] - heads[j * 3 + k]) > 1e-4f) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// Converts newly imported skinned meshes (unbound SKIN blobs with BONE data) into editable project rigs
+void rig_adopt_skins() {
+	if (g_project->_->paint_objects == NULL) {
+		return;
+	}
+	any_array_t *pending = any_array_create(0);
+	for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+		mesh_object_t  *o = g_project->_->paint_objects->buffer[i];
+		ops_skin_view_t v;
+		if (o->data->_->skin_blob != NULL && !rig_is_bound(o) && ops_skin_view(o->data->_->skin_blob, &v) && v.parents != NULL && v.h->joint_count > 0) {
+			any_array_push(pending, o);
+		}
+	}
+	if (pending->length == 0) {
+		array_free(pending);
+		free(pending);
+		return;
+	}
+
+	mesh_object_t *prev_selected = g_context->paint_object;
+	rig_t         *batch[32];
+	i32            nbatch = 0;
+	for (i32 pi = 0; pi < pending->length; ++pi) {
+		mesh_object_t  *o        = pending->buffer[pi];
+		buffer_t       *src_blob = o->data->_->skin_blob;
+		ops_skin_view_t v;
+		if (!ops_skin_view(src_blob, &v) || v.parents == NULL || v.h->joint_count == 0) {
+			continue;
+		}
+		i32 jc = (i32)v.h->joint_count;
+		i32 nb = jc <= RIG_MAX_BONES ? jc : RIG_MAX_BONES;
+		i32 fc = (i32)v.h->frame_count;
+
+		rig_t *r = NULL;
+		for (i32 k = 0; k < nbatch; ++k) {
+			if (rig_matches_imported(batch[k], o, nb, v.parents, v.heads)) {
+				r = batch[k];
+				break;
+			}
+		}
+		if (r == NULL) {
+			r      = rig_new("", rig_next_id);
+			r->obj = rig_object_create(r->name);
+			strncpy(r->name, r->obj->base->name, RIG_NAME_LEN - 1);
+			transform_set_matrix(r->obj->base->transform, o->base->transform->world);
+			u32 noff = 0;
+			for (i32 j = 0; j < nb; ++j) {
+				rig_bone_t *b = &r->bones[j];
+				memset(b, 0, sizeof(rig_bone_t));
+				char *bn = NULL;
+				if (v.bone_names != NULL && noff < v.bone_names_len) {
+					bn = v.bone_names + noff;
+					while (noff < v.bone_names_len && v.bone_names[noff] != '\0') {
+						noff++;
+					}
+					if (noff < v.bone_names_len) {
+						noff++;
+					}
+				}
+				rig_bone_name_set(b, j, bn);
+				b->parent = v.parents[j] >= 0 && v.parents[j] < j ? v.parents[j] : -1;
+				memcpy(b->head, &v.heads[j * 3], sizeof(f32) * 3);
+				memcpy(b->tail, &v.tails[j * 3], sizeof(f32) * 3);
+			}
+			r->nbones = nb;
+
+			if (fc > 0) {
+				f32 *B         = malloc(sizeof(f32) * 12 * nb);
+				f32 *prev_rot  = calloc(3 * nb, sizeof(f32));
+				f32 *all_poses = malloc(sizeof(f32) * 6 * nb * fc);
+				for (i32 f = 0; f < fc; ++f) {
+					f32 *fm = &v.mats[(size_t)f * jc * 12];
+					for (i32 j = 0; j < nb; ++j) {
+						f32 th[12];
+						rig_identity(th);
+						th[3]  = r->bones[j].head[0];
+						th[7]  = r->bones[j].head[1];
+						th[11] = r->bones[j].head[2];
+						rig_mul(&fm[j * 12], th, &B[j * 12]);
+					}
+					for (i32 j = 0; j < nb; ++j) {
+						i32 p = r->bones[j].parent;
+						f32 local[12], linv[12], basis[12];
+						rig_identity(local);
+						f32 *ph   = p >= 0 ? r->bones[p].head : NULL;
+						local[3]  = r->bones[j].head[0] - (ph != NULL ? ph[0] : 0.0f);
+						local[7]  = r->bones[j].head[1] - (ph != NULL ? ph[1] : 0.0f);
+						local[11] = r->bones[j].head[2] - (ph != NULL ? ph[2] : 0.0f);
+						if (p >= 0) {
+							rig_mul(&B[p * 12], local, local);
+						}
+						rig_inverse(local, linv);
+						rig_mul(linv, &B[j * 12], basis);
+						f32 *pose = &all_poses[((size_t)f * nb + j) * 6];
+						rig_decompose_basis(basis, f > 0 ? &prev_rot[j * 3] : NULL, pose);
+						prev_rot[j * 3]     = pose[0];
+						prev_rot[j * 3 + 1] = pose[1];
+						prev_rot[j * 3 + 2] = pose[2];
+					}
+				}
+				if (fc > 1) {
+					for (i32 j = 0; j < nb; ++j) {
+						bool moving = false;
+						for (i32 f = 0; f < fc && !moving; ++f) {
+							f32 *pose = &all_poses[((size_t)f * nb + j) * 6];
+							for (i32 c = 0; c < 6; ++c) {
+								if (fabsf(pose[c]) > 1e-4f) {
+									moving = true;
+									break;
+								}
+							}
+						}
+						if (moving) {
+							for (i32 f = 0; f < fc; ++f) {
+								rig_key_set_in(r, j, f, &all_poses[((size_t)f * nb + j) * 6]);
+							}
+						}
+					}
+				}
+				else {
+					for (i32 j = 0; j < nb; ++j) {
+						memcpy(r->bones[j].pose, &all_poses[j * 6], sizeof(f32) * 6);
+					}
+				}
+				free(B);
+				free(prev_rot);
+				free(all_poses);
+			}
+
+			rig_active_       = rig_nrigs - 1;
+			rig_selected_bone = -1;
+			if (nbatch < 32) {
+				batch[nbatch++] = r;
+			}
+		}
+
+		rig_reparent_keep_world(o->base, r->obj->base);
+		if (jc > nb) {
+			for (u32 k = 0; k < v.h->vertex_count * 4; ++k) {
+				if (v.joints[k] >= (u16)nb) {
+					v.joints[k]  = 0;
+					v.weights[k] = 0.0f;
+				}
+			}
+		}
+		buffer_t *bound = rig_blob_create(r, o, v.h->vertex_count, v.pos, v.nor, v.tex, v.h->index_count, v.ind, v.joints, v.weights);
+		rig_blob_replace(o->data, bound);
+		bool shared = false;
+		for (i32 i = 0; i < g_project->_->paint_objects->length; ++i) {
+			if (g_project->_->paint_objects->buffer[i]->data->_->skin_blob == src_blob) {
+				shared = true;
+				break;
+			}
+		}
+		if (!shared) {
+			free(src_blob->buffer);
+			free(src_blob);
+		}
+	}
+
+	bool any = false;
+	for (i32 k = 0; k < nbatch; ++k) {
+		rig_evaluate_rig(batch[k], (f32)tab_timeline_selected_frame);
+		any = rig_apply_rig(batch[k]) || any;
+	}
+	if (any) {
+		project_reskin_finish();
+	}
+	if (prev_selected != NULL && array_index_of(g_project->_->paint_objects, prev_selected) >= 0) {
+		g_context->paint_object = prev_selected;
+	}
+	array_free(pending);
+	free(pending);
 }

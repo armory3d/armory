@@ -712,7 +712,12 @@ typedef struct {
 	string_array_t *objects;
 	string_array_t *layers;
 	string_array_t *hidden;
+	string_array_t *render_hidden;
 	char           *nested_mesh;
+	char           *envmap;
+	i32             frame_count;
+	f32             envmap_angle;
+	f32             envmap_strength;
 } stage_t;
 
 typedef struct {
@@ -735,9 +740,6 @@ typedef struct project {
 	struct string_array                         *assets;  // texture_assets
 	bool                                         is_bgra; // Swapped red and blue channels for layer textures
 	struct packed_asset_t_array                 *packed_assets;
-	char                                        *envmap; // Asset name
-	f32                                          envmap_strength;
-	f32                                          envmap_angle;
 	bool                                         envmap_blur;
 	i32                                          pathtrace_mode;
 	f32                                          fog_density;
@@ -773,7 +775,6 @@ typedef struct project {
 	struct string_array                         *script_datas;
 	struct string_array                         *script_names;
 	i32                                          timeline_frame_rate;
-	i32                                          timeline_max_frames;
 	struct timeline_layer_keyframe_data_t_array *timeline_layers;
 	struct timeline_mesh_keyframe_data_t_array  *timeline_meshes;
 	struct stage_t_array                        *stages;

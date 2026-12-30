@@ -111,7 +111,9 @@ typedef struct physics_sim {
 	float        **density;
 	float        **flame; // Per gas, NULL for smoke: burns into heat and soot
 	int            gas_count;
-	unsigned char *emitter;
+	unsigned int  *emitter;
+	int            emitter_dirty;
+	float          emitter_vel[32 * 3];
 	unsigned char *solid_base; // Colliders, with their velocity and body
 	float         *solid_base_vel;
 	void         **solid_base_body;

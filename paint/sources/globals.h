@@ -11,7 +11,7 @@ char *manifest_version = "0.2alpha";
 #else
 char *manifest_version = "1.2alpha";
 #endif
-char *manifest_version_project = "26";
+char *manifest_version_project = "28";
 char *manifest_version_config  = "7";
 #ifdef IS_EDITOR
 char *manifest_url = "https://armory3d.com";
@@ -190,6 +190,7 @@ bool                    tab_scripts_minimap_dirty = true;
 bool                    tab_swatches_pbr          = false;
 extern int              tab_stages_selected;
 extern bool             tab_timeline_playing;
+extern bool             tab_timeline_capturing;
 extern i32              tab_timeline_selected_frame;
 any_map_t              *import_mesh_importers;
 i32                     ui_menubar_default_w = 395;

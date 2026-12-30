@@ -353,6 +353,7 @@ void camera_update(void *_) {
 	if (keymap_shortcut(any_map_get(g_keymap, "rotate_envmap"), SHORTCUT_TYPE_DOWN)) {
 		camera_redraws = 2;
 		g_context->envmap_angle -= mouse_movement_x / 100.0;
+		tab_stages_get_stage()->envmap_angle = g_context->envmap_angle;
 	}
 
 	if (camera_redraws > 0) {

@@ -35,7 +35,7 @@ const int S_SOLID  = 34; // 1 collider, 2 obstacle point
 const int S_SVEL   = 35; // Three fields
 const int S_SDF    = 36; // Distance to the colliders, normal xyz: four fields
 const int S_BODY   = 37; // Body index + 1, 0 for none
-const int S_EMIT   = 38; // Gas index + 1
+const int S_EMIT   = 38; // Gas index + 1, followed by source velocities xyz
 const int S_CT     = 39; // Eight scratch fields
 const int S_DENS   = 40; // One field per gas
 const int S_FLAME  = 41;
@@ -567,6 +567,8 @@ void emit(int t) {
 	int3   fc   = int3(c.x, c.y, ke);
 	float3 kick = curl_noise3(p * 0.85, nseed + uint(7919));
 	float  amp  = constant_buffer.f0.x * sub_dt();
+	float3 vel  = float3(ld(slot(S_EMIT), cells() + g * 3), ld(slot(S_EMIT), cells() + g * 3 + 1), ld(slot(S_EMIT), cells() + g * 3 + 2));
+	bool   jet  = vel.x != 0.0 || vel.y != 0.0 || vel.z != 0.0;
 	for (int a = 0; a < 3; a += 1) {
 		uint  vf = slot(S_VEL + a);
 		int   id = flatten(fc, face_dims(a));
@@ -574,7 +576,11 @@ void emit(int t) {
 		if (a == 2) {
 			kv = kv * 0.45 + 0.65 * turb; // Strong upward jet bias in hot pockets
 		}
-		st(vf, id, ld(vf, id) + kv * amp);
+		float v = ld(vf, id);
+		if (jet) {
+			v = comp(vel, a);
+		}
+		st(vf, id, v + kv * amp);
 	}
 }
 

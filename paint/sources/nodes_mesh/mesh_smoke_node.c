@@ -227,5 +227,7 @@ void mesh_smoke_node_init() {
 	nodes_mesh_def_value(n, _tr("Dissipation"), 0.2, 0.0, 2.0, 100);
 	nodes_mesh_def_value(n, _tr("Emit Frames"), 60, 0, 250, 1);
 	nodes_mesh_def_value(n, _tr("Seed"), 1, 0, 100, 1);
+	nodes_mesh_def_value(n, _tr("Start Frame"), 0, 0, 10000, 1);
+	nodes_mesh_def_value(n, _tr("Velocity"), 0, -50, 50, 100);
 	any_map_set(nodes_mesh_node_evals, "MESH_SMOKE", mesh_smoke_node_eval);
 }
