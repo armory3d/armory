@@ -1042,6 +1042,10 @@ static bool agent_mcp_pending(void) {
 	return iron_file_exists(agent_serve_file("request.txt"));
 }
 
+static bool agent_mcp_wake(void) {
+	return agent_serve_busy || agent_mcp_pending();
+}
+
 static void agent_listen(void *_) {
 	if (args_player || agent_serve_busy || !agent_mcp_pending()) {
 		return;
@@ -1059,7 +1063,7 @@ static void agent_listen(void *_) {
 void agent_init(void) {
 #if defined(IRON_WINDOWS) || defined(IRON_LINUX) || defined(IRON_MACOS)
 	sys_notify_on_update(agent_listen, NULL);
-	iron_idle_wake = agent_mcp_pending;
+	iron_idle_wake = agent_mcp_wake;
 #endif
 }
 

@@ -194,8 +194,11 @@ char *iron_get_arg(i32 index) {
 void _update() {
 #ifdef IRON_WINDOWS
 	if (in_background && ++paused_frames > 3) {
-		Sleep(1);
-		return;
+		if (paused_frames % 100 != 4 || iron_idle_wake == NULL || !iron_idle_wake()) {
+			Sleep(1);
+			return;
+		}
+		paused_frames = 0;
 	}
 #endif
 
